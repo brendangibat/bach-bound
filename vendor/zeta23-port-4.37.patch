@@ -1,0 +1,2731 @@
+diff --git a/GRHMiller/Ankeny.lean b/GRHMiller/Ankeny.lean
+index 5f4324e..337ffb5 100644
+--- a/GRHMiller/Ankeny.lean
++++ b/GRHMiller/Ankeny.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ import GRHMiller.Hypothesis
+ import Zeta23.ThmE.MainChi
+ import Zeta23.XiPrime.ExplicitFormula.ZeroFree
+@@ -216,9 +217,12 @@ theorem abs_re_digamma_gammaFactor_le {C : ℝ} (hC0 : 0 < C)
+ theorem continuous_gammaDensity (κ q : ℕ) : Continuous (gammaDensity κ q) := by
+   unfold gammaDensity
+   refine Continuous.add ?_ continuous_const
+-  refine Complex.continuous_re.comp (continuous_iff_continuousAt.2 fun r ↦ ?_)
++  refine Complex.continuous_re.comp
++    (f := fun r : ℝ ↦ Complex.digamma (1 / 4 + (κ : ℂ) / 2 + I * r / 2))
++    (continuous_iff_continuousAt.2 fun r ↦ ?_)
+   have hz : 0 < (1 / 4 + (κ : ℂ) / 2 + I * (r : ℂ) / 2).re := by simp; positivity
+-  exact (Zeta23.XiPrime.ZeroFree.differentiableAt_digamma hz).continuousAt.comp
++  have hcont := (Zeta23.XiPrime.ZeroFree.differentiableAt_digamma hz).continuousAt
++  exact hcont.comp (x := r)
+     (f := fun r : ℝ ↦ 1 / 4 + (κ : ℂ) / 2 + I * (r : ℂ) / 2) (by fun_prop)
+ 
+ /-- For `f ∈ C_c²`, `|f̂|² · gammaDensity` is integrable. -/
+@@ -931,12 +935,24 @@ theorem hasDerivAt_testFN (a t : ℝ) :
+           + Real.smoothTransition (64 * (a - t)) * (deriv Real.smoothTransition (64 * (a + t)) * (64 * 1)))) t := by
+   have hS : ∀ x, HasDerivAt Real.smoothTransition (deriv Real.smoothTransition x) x := fun x ↦
+     ((Real.smoothTransition.contDiff (n := 1)).differentiable one_ne_zero x).hasDerivAt
+-  have h1 := ((hasDerivAt_id' t).div_const 2).cosh
+-  have h2 := (hS (64 * (a - t))).comp t (((hasDerivAt_id' t).const_sub a).const_mul 64)
+-  have h3 := (hS (64 * (a + t))).comp t (((hasDerivAt_id' t).const_add a).const_mul 64)
++  have h1 : HasDerivAt (fun t : ℝ ↦ Real.cosh (t / 2)) (Real.sinh (t / 2) * (1 / 2)) t :=
++    ((hasDerivAt_id' t).div_const 2).cosh
++  have g2 : HasDerivAt (fun y : ℝ ↦ 64 * (a - y)) (64 * -1) t :=
++    ((hasDerivAt_id' t).const_sub a).const_mul 64
++  have g3 : HasDerivAt (fun y : ℝ ↦ 64 * (a + y)) (64 * 1) t :=
++    ((hasDerivAt_id' t).const_add a).const_mul 64
++  have h2 := HasDerivAt.comp (h₂ := Real.smoothTransition) (h := fun y : ℝ ↦ 64 * (a - y)) t
++    (hS (64 * (a - t))) g2
++  have h3 := HasDerivAt.comp (h₂ := Real.smoothTransition) (h := fun y : ℝ ↦ 64 * (a + y)) t
++    (hS (64 * (a + t))) g3
+   have h := h1.mul (h2.mul h3)
+-  unfold testFN etaN
+-  exact h
++  have e : testFN a = (fun t : ℝ ↦ Real.cosh (t / 2)) *
++      ((Real.smoothTransition ∘ fun y : ℝ ↦ 64 * (a - y)) *
++        (Real.smoothTransition ∘ fun y : ℝ ↦ 64 * (a + y))) := by
++    funext x; rfl
++  rw [e]
++  refine h.congr_deriv ?_
++  simp only [etaN, Pi.mul_apply, Function.comp_apply]
+ 
+ /-- **`‖f_a'‖₁ ≤ 2 sinh(a/2) + 2 cosh(a/2)` for the narrow cutoff** (no derivative bound on `S`). -/
+ theorem integral_abs_deriv_testFN_le {a : ℝ} (ha : 1 ≤ a) :
+@@ -1080,8 +1096,9 @@ theorem re_weilTest_zero' {f : ℝ → ℂ} (hf : ContDiff ℝ 2 f) (hfs : HasCo
+     refine h.congr (Filter.Eventually.of_forall fun w ↦ ?_)
+     show paperFT k ((-(2 * π) * w : ℝ) : ℂ) = _
+     rw [EF.paperFT_ofReal_eq_fourier]
+-    congr 1
+-    field_simp
++    have hπ : π ≠ 0 := Real.pi_pos.ne'
++    have hw : -(-(2 * π) * w) / (2 * π) = w := by field_simp
++    rw [hw]
+   have hinv := paper_inversion hkc.continuous hki hFk 0
+   simp only [Complex.ofReal_zero, mul_zero, Complex.exp_zero, mul_one] at hinv
+   rw [hinv]
+@@ -1342,7 +1359,8 @@ theorem J_le_6 : ∫ r : ℝ, Real.log (4 + |r|) * (1 + r ^ 2)⁻¹ ≤ 6 := by
+     intro t ht
+     have ht0 : (0:ℝ) ≤ t := ht
+     refine ContinuousAt.continuousWithinAt ?_
+-    exact ((continuous_const.add continuous_id).continuousAt.log (by simp; linarith)).mul
++    exact ((continuous_const.add continuous_id).continuousAt.log
++        (ne_of_gt (by show (0:ℝ) < 4 + t; linarith))).mul
+       ((continuous_const.add (continuous_pow 2)).continuousAt.inv₀ (by
+         show (1:ℝ) + t ^ 2 ≠ 0; positivity))
+   -- majorants
+@@ -1414,7 +1432,7 @@ theorem J_le_6 : ∫ r : ℝ, Real.log (4 + |r|) * (1 + r ^ 2)⁻¹ ≤ 6 := by
+     simp only [m1]
+     rw [intervalIntegral.integral_add, intervalIntegral.integral_const_mul,
+       intervalIntegral.integral_const_mul, integral_inv_one_add_sq_01, integral_r_div_one_add_sq_01]
+-    · exact ((continuous_const.div (continuous_const.add (continuous_pow 2)) fun x ↦ by
++    · exact ((continuous_const.div₀ (continuous_const.add (continuous_pow 2)) fun x ↦ by
+         show (1:ℝ) + x ^ 2 ≠ 0; positivity).const_mul _ |>.intervalIntegrable _ _)
+     · exact ((continuous_id.div (continuous_const.add (continuous_pow 2)) fun x ↦ by
+         show (1:ℝ) + x ^ 2 ≠ 0; positivity).const_mul _ |>.intervalIntegrable _ _)
+diff --git a/GRHMiller/Bach/Arch.lean b/GRHMiller/Bach/Arch.lean
+index 4b6a303..55726f4 100644
+--- a/GRHMiller/Bach/Arch.lean
++++ b/GRHMiller/Bach/Arch.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ import GRHMiller.Ankeny
+ import Zeta23.GammaFacts.Series
+ 
+@@ -417,8 +418,8 @@ theorem gamma_physical (hf : ContDiff ℝ 2 f) (hfs : HasCompactSupport f) {κ :
+     simp_rw [hnorm]
+     refine summable_of_sum_range_le (c := ∫ r, F r * ((Complex.digamma ((w : ℂ) + I * ((r / 2 : ℝ) : ℂ))).re
+       - (Complex.digamma (w : ℂ)).re)) (fun n => integral_nonneg (hnn n)) (fun N => ?_)
+-    rw [← integral_finset_sum _ (fun n _ => hint n)]
+-    refine integral_mono (integrable_finset_sum _ (fun n _ => hint n)) hG (fun r => ?_)
++    rw [← integral_finsetSum _ (fun n _ => hint n)]
++    refine integral_mono (integrable_finsetSum _ (fun n _ => hint n)) hG (fun r => ?_)
+     exact (hhs r).summable.sum_le_tsum _ (fun n _ => hnn n r) |>.trans_eq (hhs r).tsum_eq
+   have hswap := integral_tsum_of_summable_integral_norm hint hsum
+   have hphys : ∀ n, (1 / (2 * π)) * ∫ r, h n r = physTerm f w n :=
+diff --git a/GRHMiller/Bach/Close.lean b/GRHMiller/Bach/Close.lean
+index 5b25d80..bc6fc6c 100644
+--- a/GRHMiller/Bach/Close.lean
++++ b/GRHMiller/Bach/Close.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ import GRHMiller.Bach.Assemble
+ 
+ open MeasureTheory Complex Zeta23 Zeta23.EF Zeta23.ThmE ArithmeticFunction Finset
+@@ -131,14 +132,18 @@ theorem gamma_explicit {a : ℝ} (ha : 2.7 ≤ a) {κ : ℕ} (hκ : κ ≤ 1) :
+   have hEp : Real.exp (a - 1 / 64) = Real.exp a * Real.exp (-(1 / 64)) := by
+     rw [← Real.exp_add]; ring_nf
+   have hEp1 : 63 / 64 * Real.exp a ≤ Real.exp (a - 1 / 64) := by
+-    rw [hEp]; nlinarith
++    rw [hEp]; have := mul_le_mul_of_nonneg_left hc1 (Real.exp_pos a).le; linarith
+   have hE15 : (14 : ℝ) ≤ Real.exp a := by
+     have := exp_one_pow_ge 2; push_cast at this
+     have h27 : Real.exp 2 ≤ Real.exp a := Real.exp_le_exp.mpr (by linarith)
+     have : Real.exp (2.7 : ℝ) ≥ 14 := by
+       have h1 : Real.exp (2.7 : ℝ) = Real.exp 2 * Real.exp 0.7 := by rw [← Real.exp_add]; norm_num
+       have h2 := Real.quadratic_le_exp_of_nonneg (x := (0.7 : ℝ)) (by norm_num)
+-      rw [h1]; nlinarith [Real.exp_pos 2]
++      rw [h1]
++      have hA : (7.389 : ℝ) ≤ Real.exp 2 := le_trans (by norm_num) this
++      have hB : (1.9449 : ℝ) ≤ Real.exp 0.7 := le_trans (by norm_num) h2
++      have hAB := mul_le_mul hA hB (by norm_num) (Real.exp_pos 2).le
++      linarith
+     linarith [Real.exp_le_exp.mpr ha]
+   have hGcoef0 : 0 ≤ Gcoef a := by linarith
+   -- the factor `G/(1 - e^{-3})`
+diff --git a/GRHMiller/Bach/Prime.lean b/GRHMiller/Bach/Prime.lean
+index 1f9077d..1e84e04 100644
+--- a/GRHMiller/Bach/Prime.lean
++++ b/GRHMiller/Bach/Prime.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ import GRHMiller.Bach.Cheb
+ 
+ open ArithmeticFunction Finset Real
+@@ -91,7 +92,7 @@ theorem sum_vonMangoldt_mul_log_ge {X : ℝ} (hX : 61 ≤ X) :
+     refine MeasureTheory.setIntegral_mono_set (hψI.mono_set Set.Ioc_subset_Icc_self) ?_ ?_
+     · exact (MeasureTheory.ae_restrict_iff' measurableSet_Ioc).mpr
+         (Filter.Eventually.of_forall fun t ht => hnn t (by linarith [ht.1]))
+-    · exact (Set.Ioc_subset_Ioc_left (by norm_num)).eventuallyLE
++    · exact Filter.Eventually.of_forall fun x hx => Set.Ioc_subset_Ioc_left (by norm_num : (1 : ℝ) ≤ 61) hx
+   refine le_trans ?_ hmono1
+   -- pointwise lower bound on [61, X]
+   have hg : ∀ t ∈ Set.Ioc (61 : ℝ) X, 0.9196 - 2 * (Real.log t / t) + 2.9 * t⁻¹
+diff --git a/GRHMiller/Bach/Small.lean b/GRHMiller/Bach/Small.lean
+index cf8b030..84653ec 100644
+--- a/GRHMiller/Bach/Small.lean
++++ b/GRHMiller/Bach/Small.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ import Mathlib
+ 
+ /-!
+@@ -78,7 +79,7 @@ theorem primRoot_sound {w m : ℕ} (hm : 2 ≤ m) (h : primRoot w m = true)
+   have hx : (w : ZMod m) ^ n = 1 := (zmod_pow_eq_one_iff hm).mpr hpow
+   have hsc := scan_sound (m - 1) 1 hscan
+   have hord : orderOf (w : ZMod m) = n := by
+-    refine orderOf_eq_of_pow_and_pow_div_prime hn hx (fun p hp hpn => ?_)
++    refine orderOf_eq_of_pow_and_pow_div_prime hx (fun p hp hpn => ?_)
+     rw [Ne, zmod_pow_eq_one_iff hm]
+     by_cases hpp : p * p ≤ n
+     · rcases (hsc p hp.one_lt.le hpp hpn).1 with h1 | h1
+diff --git a/GRHMiller/MillerTest.lean b/GRHMiller/MillerTest.lean
+index db31909..faf955f 100644
+--- a/GRHMiller/MillerTest.lean
++++ b/GRHMiller/MillerTest.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ import GRHMiller.Explicit
+ import GRHMiller.Bach.Miller
+ 
+@@ -63,7 +64,7 @@ theorem powMod_eq (n b e : ℕ) : powMod n b e = b ^ e % n :=
+ def millerSc (n : ℕ) : ℕ := padicValNat 2 (n - 1)
+ 
+ theorem millerSc_eq (n : ℕ) : millerSc n = millerS n := by
+-  unfold millerSc millerS; rw [Nat.factorization_def _ Nat.prime_two]
++  unfold millerSc millerS; rw [Nat.factorization_def _ Nat.prime_two]; exact Nat.padicValNat_def
+ 
+ /-- Executable `millerD`. -/
+ def millerDc (n : ℕ) : ℕ := (n - 1) / 2 ^ millerSc n
+diff --git a/NOTICE b/NOTICE
+index 8de3803..8b17e96 100644
+--- a/NOTICE
++++ b/NOTICE
+@@ -16,3 +16,17 @@ mathlib4 with its standard dependency set — fetched by the build tool from the
+ revisions pinned in lake-manifest.json: batteries, aesop, Qq, ProofWidgets4, import-graph, LeanSearchClient and
+ plausible are released under the Apache License, Version 2.0; Cli (leanprover/lean4-cli) is released under the
+ MIT License (Copyright (c) 2021 Marc Huisinga). None of these dependencies is included in this repository.
++
++MODIFICATIONS (Apache License 2.0, section 4(b)), 2026-12-14. This repository is a modified copy of two Apache-2.0
++works, ported by us to Lean v4.37.0-rc1 / Mathlib 31ce06eaadf4a200c0e1407c5f10953cf606b8f8:
++  * anthropics/zeta-23-lean, directory zeta23/, at upstream revision 16a5ce41304fcdaea4e0be7c132e1c361dc26da5
++    (now hosted at github.com/anthropics/formal-math under zeta23/);
++  * amrehan/grh-miller, directories/files GRHMiller/ and GRHMiller.lean, at revision
++    e3e573a104d39b2f211a68dd5f1b64829942fa6b (Apache-2.0, its LICENSE is kept at GRHMiller/LICENSE).
++The modified files are the ones whose first line begins "-- MODIFIED 2026-12-14" (every changed .lean file),
++plus lakefile.toml, lake-manifest.json and lean-toolchain (toolchain and dependency pins; a lean_lib stanza for
++GRHMiller). One file is added: Zeta23/FromPNTPlus/Tactic/LinearCombinationPrime.lean, a copy of Mathlib's
++linear_combination' tactic file (Mathlib is Apache-2.0; its original header is preserved), which Mathlib removed
++before the pinned revision. The changes are proof-level only (renamed Mathlib lemmas, tactic rewrites, one
++maxHeartbeats raise on calE1_maj_bound_L); no theorem statement was changed. The exact differences are the
++"port" commit of this repository's history (git diff of that commit).
+diff --git a/README.md b/README.md
+index 302fa90..d3f34a5 100644
+--- a/README.md
++++ b/README.md
+@@ -1,5 +1,38 @@
+ # Zeta23 — a Lean 4 formalization of "More than two thirds of the zeta zeros are simple and on the critical line"
+ 
++## This is a modified copy: the Lean v4.37.0-rc1 port (2026-12-14)
++
++This repository is NOT the upstream project. It is anthropics/zeta-23-lean `zeta23/` at
++`16a5ce41304fcdaea4e0be7c132e1c361dc26da5` plus amrehan/grh-miller `GRHMiller/` at
++`e3e573a104d39b2f211a68dd5f1b64829942fa6b`, changed by us to build on **Lean v4.37.0-rc1 / Mathlib
++`31ce06eaadf4a200c0e1407c5f10953cf606b8f8`** (upstream is on Lean v4.33.0-rc2 / Mathlib 51e6992e). The history is three
++commits you can diff: the upstream import, the grh-miller import, the port. Modified files carry a first line
++`-- MODIFIED 2026-12-14`; see `NOTICE` (Modifications) for the full statement. Licence: Apache-2.0, unchanged.
++
++**What builds on 4.37.** The import closure of `GRHMiller` (135 modules: the `Zeta23` modules it imports and the 12
++`GRHMiller` modules plus the root). Zero errors, no `sorry`. `#print axioms` on the 11 theorems
++`GRHMiller.exists_small_ne_one`, `exists_small_not_mem`, `exists_small_nonresidue`, `exists_small_miller_witness`,
++`prime_iff_no_small_miller_witness`, `prime_iff_no_miller_witness_le_cutoff`, `millerPrime_iff`, `Bach.bach_char`,
++`Bach.exists_miller_witness_lt`, `Bach.prime_iff_no_miller_witness_lt` and `Bach.Small.exists_small_ne_one_small`
++prints exactly `[propext, Classical.choice, Quot.sound]` for each. The hypothesis `GRHMiller.DirichletLZerosOnLine`
++is `Iff.rfl` with the statement of `LFunction_eq_zero_re` in leanprover-community/riemann-hypothesis (checked, with
++negative controls).
++
++Build the closure: `lake build GRHMiller` (exits 0; axioms as above).
++
++**What does NOT build yet.**
++- (Fixed) `lake build GRHMiller` used to abort with `Stack overflow detected. Aborting.`. Root cause: lake 5.0.0 warns
++  once per non-`module` file that imports a Mathlib module, and stores each module's replayed log in its `.trace`
++  file; the logs compound along the import chain (MainChi.trace 823 MB, ZeroFree.trace 595 MB), and lake overflows
++  its stack reading them. `allowNonModules = true` in `lakefile.toml` silences the warning.
++- 14 modules outside the GRHMiller closure still fail (same break classes: `integral_finset_sum` renames, whnf
++  timeouts): `XiPrime.ExplicitFormula.{PrimeTermJ,Contour,TestWeight,EntryError,Expansion}`, `XiPrime.Transfer.Abstract`,
++  `XiPrime.ZeroCount.ArgBound`, `XiPrime.Certificate.D1`, `XiPrime.Hardy.Basic`, `ZeroSide`, `Taper.Fourier`,
++  `PrimeSideB.PPKernel`, `ThmD.Window`, `ThmE.BacklundChi`. So the full `Zeta23`, `Challenge` and `Solution`
++  targets are NOT claimed to build here, and the `Challenge`/`Solution` layer was not re-verified on 4.37.
++
++---
++
+ [![Zeta23 CI](https://github.com/anthropics/formal-math/actions/workflows/zeta23-ci.yml/badge.svg)](https://github.com/anthropics/formal-math/actions/workflows/zeta23-ci.yml)
+ 
+ This project lives in the `zeta23/` subdirectory of [anthropics/formal-math](https://github.com/anthropics/formal-math). All build commands below are run from this directory (`cd zeta23`).
+diff --git a/Zeta23/Analytic/RectangleLogDeriv.lean b/Zeta23/Analytic/RectangleLogDeriv.lean
+index db30df6..295789c 100644
+--- a/Zeta23/Analytic/RectangleLogDeriv.lean
++++ b/Zeta23/Analytic/RectangleLogDeriv.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -62,6 +63,7 @@ theorem residueTheorem_finset {f : ℂ → ℂ} {z w : ℂ} (hre : z.re ≤ w.re
+       simp [h]
+     have hSclosed : IsClosed (S : Set ℂ) := S.finite_toSet.isClosed
+     have hRS : Rectangle z w \ (S : Set ℂ) ∈ 𝓝 p := by
++      rw [Set.diff_eq]
+       apply Filter.inter_mem hp
+       exact hSclosed.isOpen_compl.mem_nhds (by simpa using hpS)
+     obtain ⟨U, hU, hbdd⟩ := IsBigO_to_BddAbove (near p (Finset.mem_insert_self p S))
+@@ -254,7 +256,7 @@ theorem rectangleIntegral'_mul_logDeriv_of_poles {f g : ℂ → ℂ} {z w : ℂ}
+           have e1 : logDeriv f s
+               = logDeriv (fun s => (s - q) ^ analyticOrderNatAt f q * h s) s := by
+             simp only [logDeriv_apply, hfs.deriv_eq, hfs.self_of_nhds, smul_eq_mul]
+-          rw [e1, logDeriv_mul (f := fun s : ℂ => (s - q) ^ analyticOrderNatAt f q) (g := h) s
++          rw [e1, logDeriv_fun_mul (f := fun s : ℂ => (s - q) ^ analyticOrderNatAt f q) (g := h) s
+             (pow_ne_zero _ hsq) hhs (by fun_prop) hhas.differentiableAt]
+           have e2 : logDeriv (fun s : ℂ => (s - q) ^ analyticOrderNatAt f q) s
+               = (analyticOrderNatAt f q : ℂ) / (s - q) := by
+@@ -272,7 +274,7 @@ theorem rectangleIntegral'_mul_logDeriv_of_poles {f g : ℂ → ℂ} {z w : ℂ}
+           (𝓝 (g q * logDeriv h q)) := by
+         have : ContinuousAt (fun s => g s * logDeriv h s) q := by
+           show ContinuousAt (fun s => g s * (deriv h s / h s)) q
+-          exact hga.continuousAt.mul (hh.deriv.continuousAt.div hh.continuousAt hh0)
++          exact hga.continuousAt.mul (hh.deriv.continuousAt.div₀ hh.continuousAt hh0)
+         exact this.tendsto.mono_left nhdsWithin_le_nhds
+       have hO : (fun s => (analyticOrderNatAt f q : ℂ) * ((g s - g q) / (s - q))
+           + g s * logDeriv h s) =O[𝓝[≠] q] (1 : ℂ → ℂ) :=
+@@ -318,7 +320,7 @@ theorem rectangleIntegral'_mul_logDeriv_of_poles {f g : ℂ → ℂ} {z w : ℂ}
+         have hfs : f s ≠ 0 := fun h => hFs (by simp [hF, h])
+         have hfd : DifferentiableAt ℂ f s := (hf s hsRP).differentiableAt
+         have hldF : logDeriv F s = (m q : ℂ) / (s - q) + logDeriv f s := by
+-          rw [hF, logDeriv_mul (f := fun s : ℂ => (s - q) ^ m q) (g := f) s
++          rw [hF, logDeriv_fun_mul (f := fun s : ℂ => (s - q) ^ m q) (g := f) s
+             (pow_ne_zero _ hsq') hfs (by fun_prop) hfd]
+           have e2 : logDeriv (fun s : ℂ => (s - q) ^ m q) s = (m q : ℂ) / (s - q) := by
+             rw [show (fun s : ℂ => (s - q) ^ m q) = (fun x : ℂ => x ^ m q) ∘ (fun s => s - q)
+@@ -339,7 +341,7 @@ theorem rectangleIntegral'_mul_logDeriv_of_poles {f g : ℂ → ℂ} {z w : ℂ}
+           (𝓝 (g q * logDeriv G q)) := by
+         have : ContinuousAt (fun s => g s * logDeriv G s) q := by
+           show ContinuousAt (fun s => g s * (deriv G s / G s)) q
+-          exact hga.continuousAt.mul (hGan.deriv.continuousAt.div hGan.continuousAt hG0)
++          exact hga.continuousAt.mul (hGan.deriv.continuousAt.div₀ hGan.continuousAt hG0)
+         exact this.tendsto.mono_left nhdsWithin_le_nhds
+       have hO : (fun s => g s * logDeriv G s - (m q : ℂ) * ((g s - g q) / (s - q)))
+           =O[𝓝[≠] q] (1 : ℂ → ℂ) :=
+diff --git a/Zeta23/Assembly.lean b/Zeta23/Assembly.lean
+index 3e08238..a7ebb94 100644
+--- a/Zeta23/Assembly.lean
++++ b/Zeta23/Assembly.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -115,7 +116,7 @@ variable {n : Type*} [Fintype n]
+ 
+ lemma frobSq_eq_sum_norm_sq (A : Matrix n n 𝕜) : frobSq A = ∑ i, ∑ j, ‖A i j‖ ^ 2 := by
+   unfold frobSq
+-  simp only [trace, diag_apply, mul_apply, conjTranspose_apply, map_sum, RCLike.star_def]
++  simp only [trace, diag_apply, Matrix.mul_apply, Matrix.conjTranspose_apply, map_sum, RCLike.star_def]
+   rw [Finset.sum_comm]
+   refine sum_congr rfl fun i _ => sum_congr rfl fun j _ => ?_
+   rw [RCLike.conj_mul, ← RCLike.ofReal_pow, RCLike.ofReal_re]
+@@ -1319,7 +1320,9 @@ lemma Gp_isHermitian (P : Params) (T : ℝ) : (P.Gp T).IsHermitian := by
+   apply Matrix.IsHermitian.ext
+   intro k l
+   simp only [Params.Gp, Complex.star_def, Complex.conj_ofReal, Complex.ofReal_inj, Params.Gentry]
+-  congr 1; ext τ; ring
++  refine MeasureTheory.integral_congr_ae (Filter.Eventually.of_forall fun τ => ?_)
++  beta_reduce
++  ring
+ 
+ omit [Fintype m] in
+ lemma isHermitian_tilde (P : Params) (T : ℝ) {M : Matrix m m ℂ} (hM : M.IsHermitian) :
+diff --git a/Zeta23/Defs/LeafIntegrals.lean b/Zeta23/Defs/LeafIntegrals.lean
+index a5efa2f..2efb448 100644
+--- a/Zeta23/Defs/LeafIntegrals.lean
++++ b/Zeta23/Defs/LeafIntegrals.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -36,7 +37,7 @@ lemma integral_left (T : ℝ) (hT : 0 < T) :
+     exact heq ▸ h2
+   have hcont : ContinuousOn (fun x : ℝ => ((1 + (x - T)) ^ 2)⁻¹) (uIcc T (2 * T)) := by
+     rw [uIcc_of_le (by linarith)]
+-    apply ContinuousOn.inv₀ (by fun_prop)
++    apply ContinuousOn.fun_inv₀ (by fun_prop)
+     intro x hx; have : 0 < 1 + (x - T) := by linarith [hx.1]
+     positivity
+   rw [intervalIntegral.integral_eq_sub_of_hasDerivAt hderiv (hcont.intervalIntegrable)]
+@@ -62,7 +63,7 @@ lemma integral_right (T : ℝ) (hT : 0 < T) :
+     exact heq ▸ h2
+   have hcont : ContinuousOn (fun x : ℝ => ((1 + (2 * T - x)) ^ 2)⁻¹) (uIcc T (2 * T)) := by
+     rw [uIcc_of_le (by linarith)]
+-    apply ContinuousOn.inv₀ (by fun_prop)
++    apply ContinuousOn.fun_inv₀ (by fun_prop)
+     intro x hx; have : 0 < 1 + (2 * T - x) := by linarith [hx.2]
+     positivity
+   rw [intervalIntegral.integral_eq_sub_of_hasDerivAt hderiv (hcont.intervalIntegrable)]
+@@ -86,15 +87,15 @@ theorem Ig_core (T : ℝ) (hT : 0 < T) :
+     have hB : 0 ≤ ((1 + (2 * T - τ)) ^ 2)⁻¹ := by positivity
+     rcases min_choice (τ - T) (2 * T - τ) with h | h <;> rw [h] <;> linarith
+   have hcontL : ContinuousOn (fun τ : ℝ => ((1 + (τ - T)) ^ 2)⁻¹) (Icc T (2 * T)) := by
+-    apply ContinuousOn.inv₀ (by fun_prop)
++    apply ContinuousOn.fun_inv₀ (by fun_prop)
+     intro x hx; have : 0 < 1 + (x - T) := by linarith [hx.1]
+     positivity
+   have hcontR : ContinuousOn (fun τ : ℝ => ((1 + (2 * T - τ)) ^ 2)⁻¹) (Icc T (2 * T)) := by
+-    apply ContinuousOn.inv₀ (by fun_prop)
++    apply ContinuousOn.fun_inv₀ (by fun_prop)
+     intro x hx; have : 0 < 1 + (2 * T - x) := by linarith [hx.2]
+     positivity
+   have hcontM : ContinuousOn (fun τ : ℝ => ((1 + min (τ - T) (2 * T - τ)) ^ 2)⁻¹) (Icc T (2 * T)) := by
+-    apply ContinuousOn.inv₀ (by fun_prop)
++    apply ContinuousOn.fun_inv₀ (by fun_prop)
+     intro x hx
+     have : 0 < 1 + min (x - T) (2 * T - x) := by
+       rcases min_choice (x - T) (2 * T - x) with h | h <;> rw [h] <;> linarith [hx.1, hx.2]
+diff --git a/Zeta23/ExplicitFormula.lean b/Zeta23/ExplicitFormula.lean
+index 1111948..199b528 100644
+--- a/Zeta23/ExplicitFormula.lean
++++ b/Zeta23/ExplicitFormula.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -163,6 +164,7 @@ theorem hasCompactSupport_tilde {g : ℝ → ℂ} (hgs : HasCompactSupport g) :
+     HasCompactSupport (tilde g) :=
+   (hgs.comp_homeomorph (Homeomorph.neg ℝ)).comp_left (g := fun w : ℂ => conj w) (map_zero _)
+ 
++open scoped Pointwise in
+ theorem support_tilde_subset (g : ℝ → ℂ) : Function.support (tilde g) ⊆ -tsupport g := by
+   intro u hu
+   simp only [Function.mem_support, tilde, ne_eq, map_eq_zero] at hu
+@@ -180,7 +182,8 @@ theorem paperFT_tilde (g : ℝ → ℂ) (z : ℂ) :
+     paperFT (tilde g) z = conj (paperFT g (conj z)) := by
+   unfold paperFT tilde
+   rw [← cintegral_conj, ← integral_neg_eq_self]
+-  congr 1; ext u
++  refine MeasureTheory.integral_congr_ae (Filter.Eventually.of_forall fun u => ?_)
++  beta_reduce
+   simp only [map_mul, ← Complex.exp_conj, conj_conj, Complex.conj_I, Complex.conj_ofReal,
+     Complex.ofReal_neg, neg_neg]
+   ring_nf
+@@ -583,7 +586,7 @@ theorem pole_term {k : ℝ → ℂ} {L : ℝ} (hL : 0 < L) (hk : Continuous k)
+       push_cast; ring_nf; rw [Complex.I_sq]; ring
+     rw [ha, hb, ← Complex.ofReal_exp, ← Complex.ofReal_exp, ← Complex.ofReal_add,
+       ← Complex.ofReal_add]
+-    congr 1
++    refine congrArg Complex.ofReal ?_
+     rcases le_total 0 u with hu | hu
+     · rw [abs_of_nonneg hu, neg_div]
+     · rw [abs_of_nonpos hu, neg_neg, add_comm, neg_div]
+diff --git a/Zeta23/FromPNTPlus/Auxiliary.lean b/Zeta23/FromPNTPlus/Auxiliary.lean
+index eb99dba..3db5240 100644
+--- a/Zeta23/FromPNTPlus/Auxiliary.lean
++++ b/Zeta23/FromPNTPlus/Auxiliary.lean
+@@ -49,13 +49,16 @@ lemma Differentiable.comp_ofReal {e : ℂ → ℂ} (h : Differentiable ℂ e) :
+     Differentiable ℝ (fun x : ℝ ↦ e x) :=
+   fun _ ↦ h.differentiableAt.comp_ofReal
+ 
+-lemma DifferentiableAt.ofReal_comp {z : ℝ} {f : ℝ → ℝ} (hf : DifferentiableAt ℝ f z) :
+-    DifferentiableAt ℝ (fun (y : ℝ) ↦ (f y : ℂ)) z :=
++-- LOCAL (zeta23-lean-v437): renamed from `DifferentiableAt.ofReal_comp`, which Tau Ceti
++-- (a dependency of leanprover-community/riemann-hypothesis) also declares, in a more general
++-- form; the two cannot share one environment. Statement unchanged.
++lemma DifferentiableAt.ofReal_comp_real {z : ℝ} {f : ℝ → ℝ}
++    (hf : DifferentiableAt ℝ f z) : DifferentiableAt ℝ (fun (y : ℝ) ↦ (f y : ℂ)) z :=
+   hf.hasDerivAt.ofReal_comp.differentiableAt
+ 
+ lemma Differentiable.ofReal_comp {f : ℝ → ℝ} (hf : Differentiable ℝ f) :
+     Differentiable ℝ (fun (y : ℝ) ↦ (f y : ℂ)) :=
+-  fun _ ↦ hf.differentiableAt.ofReal_comp
++  fun _ ↦ hf.differentiableAt.ofReal_comp_real
+ 
+ open Complex ContinuousLinearMap in
+ lemma HasDerivAt.of_hasDerivAt_ofReal_comp {z : ℝ} {f : ℝ → ℝ} {u : ℂ}
+@@ -71,7 +74,7 @@ lemma HasDerivAt.of_hasDerivAt_ofReal_comp {z : ℝ} {f : ℝ → ℝ} {u : ℂ}
+ 
+ lemma DifferentiableAt.ofReal_comp_iff {z : ℝ} {f : ℝ → ℝ} :
+     DifferentiableAt ℝ (fun (y : ℝ) ↦ (f y : ℂ)) z ↔ DifferentiableAt ℝ f z := by
+-  refine ⟨fun H ↦ ?_, ofReal_comp⟩
++  refine ⟨fun H ↦ ?_, ofReal_comp_real⟩
+   obtain ⟨u, _, hu₂⟩ := H.hasDerivAt.of_hasDerivAt_ofReal_comp
+   exact HasDerivAt.differentiableAt hu₂
+ 
+diff --git a/Zeta23/FromPNTPlus/EulerMaclaurin.lean b/Zeta23/FromPNTPlus/EulerMaclaurin.lean
+index f3ca3c6..aed4b54 100644
+--- a/Zeta23/FromPNTPlus/EulerMaclaurin.lean
++++ b/Zeta23/FromPNTPlus/EulerMaclaurin.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Ported from https://github.com/AlexKontorovich/PrimeNumberTheoremAnd
+ at commit 6a380f0c4658c04a420a9eb00b1ed62a1e3fde01 (tag v4.32.2), file
+@@ -14,6 +15,7 @@ Modified 2026 by Anthropic PBC.
+ -/
+ module
+ 
++public import Mathlib.MeasureTheory.Function.Floor
+ public import Mathlib.NumberTheory.AbelSummation
+ 
+ /-! We prove the 1st order Euler-Maclaurin formula by specialising Abel summation and manipulating integrals. -/
+diff --git a/Zeta23/FromPNTPlus/MediumPNT.lean b/Zeta23/FromPNTPlus/MediumPNT.lean
+index dd0090e..15ce8f1 100644
+--- a/Zeta23/FromPNTPlus/MediumPNT.lean
++++ b/Zeta23/FromPNTPlus/MediumPNT.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Ported from https://github.com/AlexKontorovich/PrimeNumberTheoremAnd
+ at commit 6a380f0c4658c04a420a9eb00b1ed62a1e3fde01 (tag v4.32.2), file
+@@ -817,7 +818,7 @@ theorem SmoothedChebyshevPull1_aux_integrable {SmoothingF : ℝ → ℝ} {ε : 
+     apply ContinuousAt.continuousWithinAt
+     apply ContinuousAt.mul
+     · have diffζ := differentiableAt_riemannZeta s_ne_one
+-      apply ContinuousAt.div
++      apply ContinuousAt.div₀
+       · apply ContinuousAt.neg
+         have : DifferentiableAt ℂ (fun s ↦ deriv riemannZeta s) s :=
+           differentiableAt_deriv_riemannZeta s_ne_one
+@@ -2368,7 +2369,7 @@ theorem I3Bound {SmoothingF : ℝ → ℝ}
+   have g_cont : ContinuousOn g (uIcc (-T) (-3)) := by
+     unfold g
+     refine .mul ?_ continuousOn_const
+-    refine ContinuousOn.div ?_ ?_ ?_
++    refine ContinuousOn.div₀ ?_ ?_ ?_
+     · exact continuousOn_const.mul cont1
+     · fun_prop
+     · intro x hx
+@@ -2413,7 +2414,7 @@ theorem I3Bound {SmoothingF : ℝ → ℝ}
+             ≤ ∫ t in (-T)..(-3), Real.log |t| ^ 9 /  t ^ 2 := by
+         refine intervalIntegral.integral_mono_on_of_le_Ioo Tgt3'.le ?_ ?_ ?_
+         · have cont : ContinuousOn (fun t ↦ Real.log |t| ^ 9 / (σ₁ ^ 2 + t ^ 2)) (Set.uIcc (-T) (-3)) := by
+-            refine ContinuousOn.div cont1 ?_ ?_
++            refine ContinuousOn.div₀ cont1 ?_ ?_
+             · refine ContinuousOn.add ?_ ?_
+               · exact continuousOn_const
+               · refine ContinuousOn.pow ?_ 2
+@@ -2424,7 +2425,7 @@ theorem I3Bound {SmoothingF : ℝ → ℝ}
+               exact (add_pos_of_pos_of_nonneg h2 h1.le).ne'
+           apply cont.intervalIntegrable
+         · have cont : ContinuousOn (fun t ↦ Real.log |t| ^ 9 / t ^ 2) (Set.uIcc (-T) (-3)) := by
+-            refine ContinuousOn.div cont1 ?_ ?_
++            refine ContinuousOn.div₀ cont1 ?_ ?_
+             · refine ContinuousOn.pow ?_ 2
+               exact continuousOn_id' _
+             · intro t ht
+diff --git a/Zeta23/FromPNTPlus/MellinCalculus.lean b/Zeta23/FromPNTPlus/MellinCalculus.lean
+index 7776198..03f48f0 100644
+--- a/Zeta23/FromPNTPlus/MellinCalculus.lean
++++ b/Zeta23/FromPNTPlus/MellinCalculus.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Ported from https://github.com/AlexKontorovich/PrimeNumberTheoremAnd
+ at commit 6a380f0c4658c04a420a9eb00b1ed62a1e3fde01 (tag v4.32.2), file
+@@ -847,7 +848,7 @@ lemma MellinOfSmooth1a {ν : ℝ → ℝ} (diffν : ContDiff ℝ 1 ν)
+     · apply Integrable.piecewise Smeas ?_ integrableOn_zero
+       simp only [IntegrableOn, Measure.restrict_restrict_of_subset SsubI]
+       apply MeasureTheory.Integrable.mono_measure ?_
+-      · apply MeasureTheory.Measure.restrict_mono' SsubT.eventuallyLE le_rfl
++      · apply MeasureTheory.Measure.restrict_mono' (Filter.EventuallySubset.of_subset SsubT) le_rfl
+       have : volume.restrict (Tx ×ˢ Ty) = (volume.restrict Tx).prod (volume.restrict Ty) := by
+         rw [Measure.prod_restrict, MeasureTheory.Measure.volume_eq_prod]
+       conv => rw [this]; lhs; intro; rw [mul_comm]
+@@ -858,7 +859,7 @@ lemma MellinOfSmooth1a {ν : ℝ → ℝ} (diffν : ContDiff ℝ 1 ν)
+           intervalIntegral.integrableOn_Ioo_cpow_iff]
+         · simp [hs]
+         · apply rpow_pos_of_pos (by norm_num)
+-      · apply (ContinuousOn.div ?_ ?_ ?_).integrableOn_compact isCompact_Icc
++      · apply (ContinuousOn.div₀ ?_ ?_ ?_).integrableOn_compact isCompact_Icc
+         · exact (DeltaSpikeOfRealContinuous εpos diffν).continuousOn
+         · exact continuous_ofReal.continuousOn
+         · intro x hx; simp only [mem_Icc] at hx; simp only [ofReal_ne_zero]
+diff --git a/Zeta23/FromPNTPlus/Rectangle.lean b/Zeta23/FromPNTPlus/Rectangle.lean
+index fbb1fb5..e160e1d 100644
+--- a/Zeta23/FromPNTPlus/Rectangle.lean
++++ b/Zeta23/FromPNTPlus/Rectangle.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Ported from https://github.com/AlexKontorovich/PrimeNumberTheoremAnd
+ at commit 6a380f0c4658c04a420a9eb00b1ed62a1e3fde01 (tag v4.32.2), file
+@@ -165,7 +166,7 @@ lemma rectangle_subset_punctured_rect {z₀ z₁ z₂ z₃ p : ℂ}
+     (hp : (p.re < z₁.re ∧ p.re < z₂.re) ∨ (p.im < z₁.im ∧ p.im < z₂.im) ∨
+       (z₁.re < p.re ∧ z₂.re < p.re) ∨ (z₁.im < p.im ∧ z₂.im < p.im)) :
+     Rectangle z₁ z₂ ⊆ Rectangle z₀ z₃ \ {p} :=
+-  Set.subset_sdiff.mpr ⟨by apply RectSubRect' <;> tauto, rectangle_disjoint_singleton hp⟩
++  Set.subset_sdiff.mpr ⟨RectSubRect' hz.1 hz.2.1 hz.2.2.1 hz.2.2.2.1 hz.2.2.2.2.1 hz.2.2.2.2.2, rectangle_disjoint_singleton hp⟩
+ 
+ lemma rectangleBorder_subset_punctured_rect {z₀ z₁ z₂ z₃ p : ℂ}
+     (hz : z₀.re ≤ z₁.re ∧ z₁.re ≤ z₂.re ∧ z₂.re ≤ z₃.re ∧
+@@ -173,7 +174,7 @@ lemma rectangleBorder_subset_punctured_rect {z₀ z₁ z₂ z₃ p : ℂ}
+     (hp : p.re ≠ z₁.re ∧ p.re ≠ z₂.re ∧ p.im ≠ z₁.im ∧ p.im ≠ z₂.im) :
+     RectangleBorder z₁ z₂ ⊆ Rectangle z₀ z₃ \ {p} :=
+   Set.subset_sdiff.mpr ⟨
+-    (rectangleBorder_subset_rectangle _ _).trans (by apply RectSubRect' <;> tauto),
++    (rectangleBorder_subset_rectangle _ _).trans (RectSubRect' hz.1 hz.2.1 hz.2.2.1 hz.2.2.2.1 hz.2.2.2.2.1 hz.2.2.2.2.2),
+     rectangleBorder_disjoint_singleton hp⟩
+ 
+ lemma rectangle_mem_nhds_iff {z w p : ℂ} :
+diff --git a/Zeta23/FromPNTPlus/ResidueCalcOnRectangles.lean b/Zeta23/FromPNTPlus/ResidueCalcOnRectangles.lean
+index 1f0119d..e154fd5 100644
+--- a/Zeta23/FromPNTPlus/ResidueCalcOnRectangles.lean
++++ b/Zeta23/FromPNTPlus/ResidueCalcOnRectangles.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Ported from https://github.com/AlexKontorovich/PrimeNumberTheoremAnd
+ at commit 6a380f0c4658c04a420a9eb00b1ed62a1e3fde01 (tag v4.32.2), file
+@@ -368,25 +369,25 @@ lemma RectanglePullToNhdOfPole'' [CompleteSpace E] {z w p : ℂ}
+ theorem ResidueTheoremAtOrigin_aux1c (a b : ℝ) :
+     let f : ℝ → ℂ := fun y => (y + I)⁻¹
+     IntervalIntegrable f volume a b :=
+-  (ContinuousOn.inv₀ (by fun_prop)
++  (ContinuousOn.fun_inv₀ (by fun_prop)
+     (by simp [Complex.ext_iff])).intervalIntegrable
+ 
+ theorem ResidueTheoremAtOrigin_aux1c' (a b : ℝ) :
+     let f : ℝ → ℂ := fun y => (y - I)⁻¹
+     IntervalIntegrable f volume a b :=
+-  (ContinuousOn.inv₀ (by fun_prop)
++  (ContinuousOn.fun_inv₀ (by fun_prop)
+     (by simp [Complex.ext_iff])).intervalIntegrable
+ 
+ theorem ResidueTheoremAtOrigin_aux2c (a b : ℝ) :
+     let f : ℝ → ℂ := fun y => (1 + y * I)⁻¹
+     IntervalIntegrable f volume a b :=
+-  (ContinuousOn.inv₀ (by fun_prop)
++  (ContinuousOn.fun_inv₀ (by fun_prop)
+     (by simp [Complex.ext_iff])).intervalIntegrable
+ 
+ theorem ResidueTheoremAtOrigin_aux2c' (a b : ℝ) :
+     let f : ℝ → ℂ := fun y => (-1 + y * I)⁻¹
+     IntervalIntegrable f volume a b :=
+-  (ContinuousOn.inv₀ (by fun_prop)
++  (ContinuousOn.fun_inv₀ (by fun_prop)
+     (by simp [Complex.ext_iff])).intervalIntegrable
+ 
+ theorem RectangleIntegral.const_smul (f : ℂ → E) (z w c : ℂ) :
+@@ -457,7 +458,7 @@ lemma integral_const_div_self_add_im (hy : y ≠ 0) :
+     exact continuous_const.mul (continuous_ofReal.comp (continuous_self_div_sq_add_sq hy))
+   have e3 : IntervalIntegrable (fun x ↦ A * I * y / (x ^ 2 + y ^ 2)) volume x₁ x₂ := by
+     apply Continuous.intervalIntegrable
+-    refine continuous_const.div (by fun_prop) (fun x => ?_)
++    refine continuous_const.div₀ (by fun_prop) (fun x => ?_)
+     norm_cast
+     exact sq_add_sq_ne_zero hy
+   simp_rw [integral_congr (fun _ _ => e1), integral_sub e2 e3, mul_div_assoc]
+@@ -539,7 +540,7 @@ lemma ResidueTheoremOnRectangleWithSimplePole {f g : ℂ → ℂ} {z w p A : ℂ
+     gHolo.rectangleBorderIntegrable
+   have t2 : HolomorphicOn (fun s ↦ A / (s - p)) (Rectangle z w \ {p}) := by
+     apply DifferentiableOn.mono (t := {p}ᶜ)
+-    · apply DifferentiableOn.div
++    · apply DifferentiableOn.fun_div
+       · exact differentiableOn_const _
+       · exact DifferentiableOn.sub differentiableOn_id (differentiableOn_const _)
+       · exact fun x hx => by
+@@ -614,7 +615,7 @@ theorem ResidueTheoremOnRectangleWithSimplePole' {f : ℂ → ℂ} {z w p A : 
+     apply DifferentiableOn.sub fHolo
+     intro s hs
+     have : s - p ≠ 0 := sub_ne_zero.mpr hs.2
+-    exact  DifferentiableWithinAt.div (by fun_prop) (by fun_prop) this
++    exact  DifferentiableWithinAt.fun_div (by fun_prop) (by fun_prop) this
+   have := BddAbove_on_rectangle_of_bdd_near gHolo.continuousOn near_p
+   obtain ⟨h, ⟨hHolo, hEq⟩⟩ := existsDifferentiableOn_of_bddAbove pInRectInterior gHolo this
+   exact ResidueTheoremOnRectangleWithSimplePole zRe_le_wRe zIm_le_wIm pInRectInterior hHolo hEq
+@@ -827,7 +828,7 @@ private lemma principalPart_meromorphicOn {R : Set ℂ} {polesFin : Finset ℂ}
+   intro x _
+   refine MeromorphicAt.fun_sum (G := fun p s ↦ c p / (s - p)) ?_
+   intro p _
+-  exact (analyticAt_const.meromorphicAt.div
++  exact (analyticAt_const.meromorphicAt.fun_div
+     ((analyticAt_id.sub analyticAt_const).meromorphicAt))
+ 
+ private lemma sub_principalPart_analyticAt_of_not_mem_poles
+diff --git a/Zeta23/FromPNTPlus/SmoothExistence.lean b/Zeta23/FromPNTPlus/SmoothExistence.lean
+index 571ddc9..072f2bb 100644
+--- a/Zeta23/FromPNTPlus/SmoothExistence.lean
++++ b/Zeta23/FromPNTPlus/SmoothExistence.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Ported from https://github.com/AlexKontorovich/PrimeNumberTheoremAnd
+ at commit 10e1218932db7e2432aa5881d750acb819e91f19, file
+@@ -98,6 +99,6 @@ lemma SmoothExistence :
+         exact (inter_subset_left).trans Ioo_subset_Icc_self
+       apply (integrableOn_iff_integrable_of_support_subset this).mp
+       apply ContinuousOn.integrableOn_compact isCompact_Icc
+-      apply hνContDiff.continuous.continuousOn.div continuousOn_id ?_
++      apply hνContDiff.continuous.continuousOn.div₀ continuousOn_id ?_
+       simp only [mem_Icc, ne_eq, and_imp, id_eq]
+       intros; linarith
+diff --git a/Zeta23/FromPNTPlus/Sobolev.lean b/Zeta23/FromPNTPlus/Sobolev.lean
+index 4cc5a5a..7bc7c5f 100644
+--- a/Zeta23/FromPNTPlus/Sobolev.lean
++++ b/Zeta23/FromPNTPlus/Sobolev.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Ported from https://github.com/AlexKontorovich/PrimeNumberTheoremAnd
+ at commit 6a380f0c4658c04a420a9eb00b1ed62a1e3fde01 (tag v4.32.2), file
+@@ -226,7 +227,8 @@ instance : HMul (CS 2 ℂ) W21 (CS 2 ℂ) where
+ 
+ instance : HMul (CS 2 ℝ) W21 (CS 2 ℂ) where hMul g f := (g : CS 2 ℂ) * f
+ 
+-lemma hf (f : W21) : Integrable f := f.integrable zero_le_two
++lemma hf (f : W21) : Integrable f := by
++  simpa using f.integrable (k := 0) (by norm_num)
+ 
+ lemma hf' (f : W21) : Integrable (deriv f) := by
+   simpa [iteratedDeriv_succ] using f.integrable one_le_two
+diff --git a/Zeta23/FromPNTPlus/StrongPNTPrefix.lean b/Zeta23/FromPNTPlus/StrongPNTPrefix.lean
+index 3edad16..20dc94c 100644
+--- a/Zeta23/FromPNTPlus/StrongPNTPrefix.lean
++++ b/Zeta23/FromPNTPlus/StrongPNTPrefix.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Ported from https://github.com/AlexKontorovich/PrimeNumberTheoremAnd
+ at commit 6a380f0c4658c04a420a9eb00b1ed62a1e3fde01 (tag v4.32.2), file
+@@ -96,7 +97,9 @@ lemma DerivativeBound {M r r' R : ℝ} {f : ℂ → ℂ} {z : ℂ}
+     suffices ‖(z' - z)⁻¹ ^ 2‖ ≤ 1 / (r' - r) ^ 2 by
+       grw [this]
+       · exact le_of_eq (by field)
+-      · refine mul_nonneg (mul_nonneg ?_ ?_) (inv_nonneg.mpr ?_) <;> linarith
++      · have hr'pos : 0 < r' := by linarith
++        have hRr : 0 < R - r' := by linarith
++        exact div_nonneg (by positivity) hRr.le
+     have hdist : r' - r ≤ ‖z' - z‖ := by
+       simp only [mem_sphere_iff_norm, sub_zero, Metric.mem_closedBall,
+         dist_zero_right] at hz' z_in_r
+@@ -113,7 +116,13 @@ theorem BorelCaratheodoryDeriv {M r R : ℝ} {f : ℂ → ℂ} {z : ℂ}
+     (hyp_z : z ∈ Metric.closedBall 0 r) :
+     ‖deriv f z‖ ≤ 16 * M * R ^ 2 / (R - r) ^ 3 := by
+   have hr' : 2 * M * ((R + r) / 2) ^ 2 / ((R - (R + r) / 2) * ((R + r) / 2 - r) ^ 2) =
+-      4 * M * (R + r) ^ 2 / (R - r) ^ 3 := by field_simp; ring
++      4 * M * (R + r) ^ 2 / (R - r) ^ 3 := by
++    have hRr : R - r ≠ 0 := (sub_pos.2 hyp_r).ne'
++    have e1 : R - (R + r) / 2 = (R - r) / 2 := by ring
++    have e2 : (R + r) / 2 - r = (R - r) / 2 := by ring
++    rw [e1, e2]
++    field_simp
++    ring
+   calc ‖deriv f z‖
+       _ ≤ 4 * M * (R + r) ^ 2 / (R - r) ^ 3 := hr' ▸
+           DerivativeBound Mpos rpos (by linarith) (by linarith) analytic_f zeroAtZero realPartBounded hyp_z
+@@ -327,7 +336,7 @@ lemma BlaschkeAnalytic {r R : ℝ} {f : ℂ → ℂ}
+   · simp only [finite_zeros_mono, ↓reduceDIte]
+     refine AnalyticOnNhd.mul (CfAnalytic r_lt_R R_lt_one hfAnalytic hf_neq_zero_at_zero) (Finset.analyticOnNhd_fun_prod (finiteSetOfZeros_mono r_lt_one finiteZeros).toFinset ?_)
+     intro w hw
+-    refine AnalyticOnNhd.fun_pow (AnalyticOnNhd.sub (analyticOnNhd_const) (AnalyticOnNhd.div (AnalyticOnNhd.mul (analyticOnNhd_id) (analyticOnNhd_const)) (analyticOnNhd_const) ?_)) (analyticOrderAt f w).toNat
++    refine AnalyticOnNhd.fun_pow (AnalyticOnNhd.fun_sub (analyticOnNhd_const) (AnalyticOnNhd.div (AnalyticOnNhd.mul (analyticOnNhd_id) (analyticOnNhd_const)) (analyticOnNhd_const) ?_)) (analyticOrderAt f w).toNat
+     intro w' hw'
+     exact_mod_cast ne_of_gt R_pos
+   · simp only [finite_zeros_mono, ↓reduceDIte]
+@@ -361,7 +370,7 @@ lemma norm_fOfZero_le_norm_BlaschkeOfZero {r R : ℝ} {f : ℂ → ℂ}
+   rw [BlaschkeOfZero r_pos r_lt_one r_lt_R finiteZeros hf_neq_zero_at_zero, ← mul_one ‖f 0‖]
+   refine mul_le_mul (by rw[mul_one]) ?_ (zero_le_one) (mul_nonneg (norm_nonneg (f 0)) zero_le_one)
+   rw [← Finset.prod_const_one (s := (finiteSetOfZeros_mono r_lt_one finiteZeros).toFinset)]
+-  apply Finset.prod_le_prod
++  apply Finset.prod_le_prod₀
+   · intro ρ hρ
+     exact zero_le_one
+   · intro ρ hρ
+@@ -466,7 +475,7 @@ theorem ZerosBound {B r R : ℝ} {f : ℂ → ℂ}
+       = ∏ ρ ∈ (finiteSetOfZeros_mono r_lt_one finiteZeros).toFinset, (R / r) ^ analyticOrderNatAt f ρ := by
+         rw [Finset.prod_pow_eq_pow_sum]
+     _ ≤ ∏ ρ ∈ (finiteSetOfZeros_mono r_lt_one finiteZeros).toFinset, (R / ‖ρ‖) ^ analyticOrderNatAt f ρ := by
+-      apply Finset.prod_le_prod
++      apply Finset.prod_le_prod₀
+       · intro ρ _
+         exact pow_nonneg (div_nonneg (le_of_lt R_pos) (le_of_lt r_pos)) _
+       · intro ρ hρ
+diff --git a/Zeta23/FromPNTPlus/Tactic/AdditiveCombination.lean b/Zeta23/FromPNTPlus/Tactic/AdditiveCombination.lean
+index 2832808..a5e867f 100644
+--- a/Zeta23/FromPNTPlus/Tactic/AdditiveCombination.lean
++++ b/Zeta23/FromPNTPlus/Tactic/AdditiveCombination.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Ported from https://github.com/AlexKontorovich/PrimeNumberTheoremAnd
+ at commit 6a380f0c4658c04a420a9eb00b1ed62a1e3fde01 (tag v4.32.2), file
+@@ -16,7 +17,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
+ Authors: Abby J. Goldberg, Mario Carneiro, Heather Macbeth
+ -/
+ import Mathlib.Tactic.Abel
+-import Mathlib.Tactic.LinearCombinationPrime
++import Zeta23.FromPNTPlus.Tactic.LinearCombinationPrime
+ 
+ /-!
+ # additive_combination Tactic
+diff --git a/Zeta23/FromPNTPlus/Tactic/LinearCombinationPrime.lean b/Zeta23/FromPNTPlus/Tactic/LinearCombinationPrime.lean
+new file mode 100644
+index 0000000..f59a892
+--- /dev/null
++++ b/Zeta23/FromPNTPlus/Tactic/LinearCombinationPrime.lean
+@@ -0,0 +1,264 @@
++-- ADDED 2026-12-14 (Apache-2.0 section 4(b)): a copy of Mathlib's Mathlib/Tactic/LinearCombination'.lean as of
++-- the Mathlib revision upstream zeta-23-lean pinned (Apache-2.0, see Mathlib's LICENSE); Mathlib removed it before 31ce06ea.
++/-
++Copyright (c) 2022 Abby J. Goldberg. All rights reserved.
++Released under Apache 2.0 license as described in the file LICENSE.
++Authors: Abby J. Goldberg, Mario Carneiro
++-/
++module
++
++public import Mathlib.Tactic.Ring
++
++/-!
++# `linear_combination'` Tactic
++
++In this file, the `linear_combination'` tactic is created.  This tactic, which
++works over `CommRing`s, attempts to simplify the target by creating a linear combination
++of a list of equalities and subtracting it from the target. A `Syntax.Tactic`
++object can also be passed into the tactic, allowing the user to specify a
++normalization tactic.
++
++## Implementation Notes
++
++This tactic works by creating a weighted sum of the given equations with the
++given coefficients.  Then, it subtracts the right side of the weighted sum
++from the left side so that the right side equals 0, and it does the same with
++the target.  Afterwards, it sets the goal to be the equality between the
++left-hand side of the new goal and the left-hand side of the new weighted sum.
++Lastly, calls a normalization tactic on this target.
++
++This file contains the `linear_combination'` tactic (note the '): the original
++Lean 4 implementation of the "linear combination" idea, written at the time of
++the port from Lean 3.  Notably, its scope includes certain *nonlinear*
++operations.  The `linear_combination` tactic (in a separate file) is a variant
++implementation, but this version is provided for backward-compatibility.
++
++## References
++
++* <https://leanprover.zulipchat.com/#narrow/stream/239415-metaprogramming-.2F.20tactics/topic/Linear.20algebra.20tactic/near/213928196>
++
++-/
++
++public meta section
++
++namespace Mathlib.Tactic.LinearCombinationPrime
++open Lean
++open Elab Meta Term
++
++variable {α : Type*} {a a' a₁ a₂ b b' b₁ b₂ c : α}
++
++theorem pf_add_c [Add α] (p : a = b) (c : α) : a + c = b + c := p ▸ rfl
++theorem c_add_pf [Add α] (p : b = c) (a : α) : a + b = a + c := p ▸ rfl
++theorem add_pf [Add α] (p₁ : (a₁ : α) = b₁) (p₂ : a₂ = b₂) : a₁ + a₂ = b₁ + b₂ := p₁ ▸ p₂ ▸ rfl
++theorem pf_sub_c [Sub α] (p : a = b) (c : α) : a - c = b - c := p ▸ rfl
++theorem c_sub_pf [Sub α] (p : b = c) (a : α) : a - b = a - c := p ▸ rfl
++theorem sub_pf [Sub α] (p₁ : (a₁ : α) = b₁) (p₂ : a₂ = b₂) : a₁ - a₂ = b₁ - b₂ := p₁ ▸ p₂ ▸ rfl
++theorem neg_pf [Neg α] (p : (a : α) = b) : -a = -b := p ▸ rfl
++theorem pf_mul_c [Mul α] (p : a = b) (c : α) : a * c = b * c := p ▸ rfl
++theorem c_mul_pf [Mul α] (p : b = c) (a : α) : a * b = a * c := p ▸ rfl
++theorem mul_pf [Mul α] (p₁ : (a₁ : α) = b₁) (p₂ : a₂ = b₂) : a₁ * a₂ = b₁ * b₂ := p₁ ▸ p₂ ▸ rfl
++theorem inv_pf [Inv α] (p : (a : α) = b) : a⁻¹ = b⁻¹ := p ▸ rfl
++theorem pf_div_c [Div α] (p : a = b) (c : α) : a / c = b / c := p ▸ rfl
++theorem c_div_pf [Div α] (p : b = c) (a : α) : a / b = a / c := p ▸ rfl
++theorem div_pf [Div α] (p₁ : (a₁ : α) = b₁) (p₂ : a₂ = b₂) : a₁ / a₂ = b₁ / b₂ := p₁ ▸ p₂ ▸ rfl
++
++/-- Result of `expandLinearCombo`, either an equality proof or a value. -/
++inductive Expanded
++  /-- A proof of `a = b`. -/
++  | proof (pf : Syntax.Term)
++  /-- A value, equivalently a proof of `c = c`. -/
++  | const (c : Syntax.Term)
++
++/--
++Performs macro expansion of a linear combination expression,
++using `+`/`-`/`*`/`/` on equations and values.
++* `.proof p` means that `p` is a syntax corresponding to a proof of an equation.
++  For example, if `h : a = b` then `expandLinearCombo (2 * h)` returns `.proof (c_add_pf 2 h)`
++  which is a proof of `2 * a = 2 * b`.
++* `.const c` means that the input expression is not an equation but a value.
++-/
++partial def expandLinearCombo (ty : Expr) (stx : Syntax.Term) : TermElabM Expanded := withRef stx do
++  match stx with
++  | `(($e)) => expandLinearCombo ty e
++  | `($e₁ + $e₂) => do
++    match ← expandLinearCombo ty e₁, ← expandLinearCombo ty e₂ with
++    | .const c₁, .const c₂ => .const <$> ``($c₁ + $c₂)
++    | .proof p₁, .const c₂ => .proof <$> ``(pf_add_c $p₁ $c₂)
++    | .const c₁, .proof p₂ => .proof <$> ``(c_add_pf $p₂ $c₁)
++    | .proof p₁, .proof p₂ => .proof <$> ``(add_pf $p₁ $p₂)
++  | `($e₁ - $e₂) => do
++    match ← expandLinearCombo ty e₁, ← expandLinearCombo ty e₂ with
++    | .const c₁, .const c₂ => .const <$> ``($c₁ - $c₂)
++    | .proof p₁, .const c₂ => .proof <$> ``(pf_sub_c $p₁ $c₂)
++    | .const c₁, .proof p₂ => .proof <$> ``(c_sub_pf $p₂ $c₁)
++    | .proof p₁, .proof p₂ => .proof <$> ``(sub_pf $p₁ $p₂)
++  | `(-$e) => do
++    match ← expandLinearCombo ty e with
++    | .const c => .const <$> `(-$c)
++    | .proof p => .proof <$> ``(neg_pf $p)
++  | `(← $e:term) => do
++    match ← expandLinearCombo ty e with
++    | .const c => return .const c
++    | .proof p => .proof <$> ``(Eq.symm $p)
++  | `($e₁ * $e₂) => do
++    match ← expandLinearCombo ty e₁, ← expandLinearCombo ty e₂ with
++    | .const c₁, .const c₂ => .const <$> ``($c₁ * $c₂)
++    | .proof p₁, .const c₂ => .proof <$> ``(pf_mul_c $p₁ $c₂)
++    | .const c₁, .proof p₂ => .proof <$> ``(c_mul_pf $p₂ $c₁)
++    | .proof p₁, .proof p₂ => .proof <$> ``(mul_pf $p₁ $p₂)
++  | `($e⁻¹) => do
++    match ← expandLinearCombo ty e with
++    | .const c => .const <$> `($c⁻¹)
++    | .proof p => .proof <$> ``(inv_pf $p)
++  | `($e₁ / $e₂) => do
++    match ← expandLinearCombo ty e₁, ← expandLinearCombo ty e₂ with
++    | .const c₁, .const c₂ => .const <$> ``($c₁ / $c₂)
++    | .proof p₁, .const c₂ => .proof <$> ``(pf_div_c $p₁ $c₂)
++    | .const c₁, .proof p₂ => .proof <$> ``(c_div_pf $p₂ $c₁)
++    | .proof p₁, .proof p₂ => .proof <$> ``(div_pf $p₁ $p₂)
++  | e =>
++    -- We have the expected type from the goal, so we can fully synthesize this leaf node.
++    withSynthesize do
++      -- It is OK to use `ty` as the expected type even if `e` is a proof.
++      -- The expected type is just a hint.
++      let c ← withSynthesizeLight <| Term.elabTerm e ty
++      if (← whnfR (← inferType c)).isEq then
++        .proof <$> c.toSyntax
++      else
++        .const <$> c.toSyntax
++
++theorem eq_trans₃ (p : (a : α) = b) (p₁ : a = a') (p₂ : b = b') : a' = b' := p₁ ▸ p₂ ▸ p
++
++theorem eq_of_add [AddGroup α] (p : (a : α) = b) (H : (a' - b') - (a - b) = 0) : a' = b' := by
++  rw [← sub_eq_zero] at p ⊢; rwa [sub_eq_zero, p] at H
++
++theorem eq_of_add_pow [Ring α] [NoZeroDivisors α] (n : ℕ) (p : (a : α) = b)
++    (H : (a' - b') ^ n - (a - b) = 0) : a' = b' := by
++  rw [← sub_eq_zero] at p ⊢; apply eq_zero_of_pow_eq_zero (n := n); rwa [sub_eq_zero, p] at H
++
++/-- Implementation of `linear_combination'` and `linear_combination2`. -/
++def elabLinearCombination' (tk : Syntax)
++    (norm? : Option Syntax.Tactic) (exp? : Option Syntax.NumLit) (input : Option Syntax.Term)
++    (twoGoals := false) : Tactic.TacticM Unit := Tactic.withMainContext do
++  let some (ty, _) := (← (← Tactic.getMainGoal).getType').eq? |
++    throwError "'linear_combination'' only proves equalities"
++  let p ← match input with
++  | none => `(Eq.refl 0)
++  | some e =>
++    match ← expandLinearCombo ty e with
++    | .const c => `(Eq.refl $c)
++    | .proof p => pure p
++  let norm := norm?.getD (Unhygienic.run <| withRef tk `(tactic| ring1))
++  Term.withoutErrToSorry <| Tactic.evalTactic <| ← withFreshMacroScope <|
++  if twoGoals then
++    `(tactic| (
++      refine eq_trans₃ $p ?a ?b
++      case' a => $norm:tactic
++      case' b => $norm:tactic))
++  else
++    match exp? with
++    | some n =>
++      if n.getNat = 1 then `(tactic| (refine eq_of_add $p ?a; case' a => $norm:tactic))
++      else `(tactic| (refine eq_of_add_pow $n $p ?a; case' a => $norm:tactic))
++    | _ => `(tactic| (refine eq_of_add $p ?a; case' a => $norm:tactic))
++
++/--
++The `(norm := $tac)` syntax says to use `tac` as a normalization postprocessor for
++`linear_combination'`. The default normalizer is `ring1`, but you can override it with `ring_nf`
++to get subgoals from `linear_combination'` or with `skip` to disable normalization.
++-/
++syntax normStx := atomic(" (" &"norm" " := ") withoutPosition(tactic) ")"
++
++/--
++The `(exp := n)` syntax for `linear_combination'` says to take the goal to the `n`th power before
++subtracting the given combination of hypotheses.
++-/
++syntax expStx := atomic(" (" &"exp" " := ") withoutPosition(num) ")"
++
++/--
++`linear_combination'` attempts to simplify the target by creating a linear combination
++  of a list of equalities and subtracting it from the target.
++  The tactic will create a linear
++  combination by adding the equalities together from left to right, so the order
++  of the input hypotheses does matter.  If the `norm` field of the
++  tactic is set to `skip`, then the tactic will simply set the user up to
++  prove their target using the linear combination instead of normalizing the subtraction.
++
++Note: There is also a similar tactic `linear_combination` (no prime); this version is
++provided for backward compatibility.  Compared to this tactic, `linear_combination`:
++* drops the `←` syntax for reversing an equation, instead offering this operation using the `-`
++  syntax
++* does not support multiplication of two hypotheses (`h1 * h2`), division by a hypothesis (`3 / h`),
++  or inversion of a hypothesis (`h⁻¹`)
++* produces noisy output when the user adds or subtracts a constant to a hypothesis (`h + 3`)
++
++Note: The left and right sides of all the equalities should have the same
++  type, and the coefficients should also have this type.  There must be
++  instances of `Mul` and `AddGroup` for this type.
++
++* The input `e` in `linear_combination' e` is a linear combination of proofs of equalities,
++  given as a sum/difference of coefficients multiplied by expressions.
++  The coefficients may be arbitrary expressions.
++  The expressions can be arbitrary proof terms proving equalities.
++  Most commonly they are hypothesis names `h1, h2, ...`.
++* `linear_combination' (norm := tac) e` runs the "normalization tactic" `tac`
++  on the subgoal(s) after constructing the linear combination.
++  * The default normalization tactic is `ring1`, which closes the goal or fails.
++  * To get a subgoal in the case that it is not immediately provable, use
++    `ring_nf` as the normalization tactic.
++  * To avoid normalization entirely, use `skip` as the normalization tactic.
++* `linear_combination' (exp := n) e` will take the goal to the `n`th power before subtracting the
++  combination `e`. In other words, if the goal is `t1 = t2`, `linear_combination' (exp := n) e`
++  will change the goal to `(t1 - t2)^n = 0` before proceeding as above.
++  This feature is not supported for `linear_combination2`.
++* `linear_combination2 e` is the same as `linear_combination' e` but it produces two
++  subgoals instead of one: rather than proving that `(a - b) - (a' - b') = 0` where
++  `a' = b'` is the linear combination from `e` and `a = b` is the goal,
++  it instead attempts to prove `a = a'` and `b = b'`.
++  Because it does not use subtraction, this form is applicable also to semirings.
++  * Note that a goal which is provable by `linear_combination' e` may not be provable
++    by `linear_combination2 e`; in general you may need to add a coefficient to `e`
++    to make both sides match, as in `linear_combination2 e + c`.
++  * You can also reverse equalities using `← h`, so for example if `h₁ : a = b`
++    then `2 * (← h)` is a proof of `2 * b = 2 * a`.
++
++Example Usage:
++```
++example (x y : ℤ) (h1 : x*y + 2*x = 1) (h2 : x = y) : x*y = -2*y + 1 := by
++  linear_combination' 1*h1 - 2*h2
++
++example (x y : ℤ) (h1 : x*y + 2*x = 1) (h2 : x = y) : x*y = -2*y + 1 := by
++  linear_combination' h1 - 2*h2
++
++example (x y : ℤ) (h1 : x*y + 2*x = 1) (h2 : x = y) : x*y = -2*y + 1 := by
++  linear_combination' (norm := ring_nf) -2*h2
++  /- Goal: x * y + x * 2 - 1 = 0 -/
++
++example (x y z : ℝ) (ha : x + 2*y - z = 4) (hb : 2*x + y + z = -2)
++    (hc : x + 2*y + z = 2) :
++    -3*x - 3*y - 4*z = 2 := by
++  linear_combination' ha - hb - 2*hc
++
++example (x y : ℚ) (h1 : x + y = 3) (h2 : 3*x = 7) :
++    x*x*y + y*x*y + 6*x = 3*x*y + 14 := by
++  linear_combination' x*y*h1 + 2*h2
++
++example (x y : ℤ) (h1 : x = -3) (h2 : y = 10) : 2*x = -6 := by
++  linear_combination' (norm := skip) 2*h1
++  simp
++
++```
++-/
++syntax (name := linearCombination') "linear_combination'"
++  (normStx)? (expStx)? (ppSpace colGt term)? : tactic
++elab_rules : tactic
++  | `(tactic| linear_combination'%$tk $[(norm := $tac)]? $[(exp := $n)]? $(e)?) =>
++    elabLinearCombination' tk tac n e
++
++@[tactic_alt linearCombination']
++syntax "linear_combination2" (normStx)? (ppSpace colGt term)? : tactic
++elab_rules : tactic
++  | `(tactic| linear_combination2%$tk $[(norm := $tac)]? $(e)?) =>
++    elabLinearCombination' tk tac none e true
++
++end Mathlib.Tactic.LinearCombinationPrime
+diff --git a/Zeta23/FromPNTPlus/ZetaBounds.lean b/Zeta23/FromPNTPlus/ZetaBounds.lean
+index 978d953..38fbf40 100644
+--- a/Zeta23/FromPNTPlus/ZetaBounds.lean
++++ b/Zeta23/FromPNTPlus/ZetaBounds.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Ported from https://github.com/AlexKontorovich/PrimeNumberTheoremAnd
+ at commit 6a380f0c4658c04a420a9eb00b1ed62a1e3fde01 (tag v4.32.2), file
+@@ -284,7 +285,7 @@ theorem logDerivResidue' {f : ℂ → ℂ} {p : ℂ} {U : Set ℂ}
+ 
+   have simpleHolo : HolomorphicOn (fun s ↦ A / (s - p)) (U \ {p}) := by
+     apply DifferentiableOn.mono (t := {p}ᶜ)
+-    · apply DifferentiableOn.div
++    · apply DifferentiableOn.fun_div
+       · exact differentiableOn_const _
+       · exact DifferentiableOn.sub differentiableOn_id (differentiableOn_const _)
+       · exact fun x hx => by rw [sub_ne_zero]; exact hx
+@@ -575,14 +576,14 @@ lemma ZetaSum_aux1₁ {a b : ℕ} {s : ℂ} (s_ne_one : s ≠ 1) (ha : a ∈ Ioo
+   convert integral_cpow (a := a) (b := b) (r := -s) ?_ using 1
+   · refine intervalIntegral.integral_congr fun x hx ↦ one_div_cpow_eq ?_
+     exact (xpos_of_uIcc ha hx).ne'
+-  · norm_cast; ring_nf
++  · rw [show -s + 1 = 1 - s by ring]; push_cast; rfl
+   · right; refine ⟨(by grind), ?_⟩
+     exact fun hx ↦ (lt_self_iff_false 0).mp <| xpos_of_uIcc ha hx
+ 
+ lemma ZetaSum_aux1φDiff {s : ℂ} {x : ℝ} (xpos : 0 < x) :
+     HasDerivAt (fun (t : ℝ) ↦ 1 / (t : ℂ) ^ s) (deriv (fun (t : ℝ) ↦ 1 / (t : ℂ) ^ s) x) x := by
+   exact hasDerivAt_deriv_iff.mpr <|
+-    DifferentiableAt.div (differentiableAt_const _)
++    DifferentiableAt.fun_div (differentiableAt_const _)
+       (Real.differentiableAt_cpow_const_of_ne s xpos) (by simp [cpow_eq_zero_iff, xpos.ne'])
+ 
+ lemma ZetaSum_aux1φderiv {s : ℂ} (s_ne_zero : s ≠ 0) {x : ℝ} (xpos : 0 < x) :
+@@ -674,14 +675,15 @@ lemma ZetaSum_aux1_5a {a b : ℝ} (apos : 0 < a) {s : ℂ} (x : ℝ)
+ 
+ lemma ZetaSum_aux1_5b {a b : ℝ} (apos : 0 < a) (a_lt_b : a < b) {s : ℂ} (σpos : 0 < s.re) :
+   IntervalIntegrable (fun u ↦ 1 / u ^ (s.re + 1)) MeasureTheory.volume a b := by
+-  refine continuousOn_const.div ?_ ?_ |>.intervalIntegrable_of_Icc (le_of_lt a_lt_b)
++  refine continuousOn_const.div₀ ?_ ?_ |>.intervalIntegrable_of_Icc (le_of_lt a_lt_b)
+   · exact continuousOn_id.rpow_const fun x hx ↦ Or.inl (ne_of_gt <| ZetaSum_aux1_1' apos hx)
+   · exact fun x hx h ↦ by rw [Real.rpow_eq_zero] at h <;> linarith [ZetaSum_aux1_1' apos hx]
+ 
+ open MeasureTheory in
+ lemma measurable_floor_add_half_sub : Measurable fun (u : ℝ) ↦ ↑⌊u⌋ + 1 / 2 - u := by
+-  refine Measurable.add ?_ measurable_const |>.sub measurable_id
+-  exact Measurable.comp (by exact fun _ _ ↦ trivial) Int.measurable_floor
++  have h1 : Measurable fun (u : ℝ) ↦ ((⌊u⌋ : ℤ) : ℝ) :=
++    Measurable.comp (by exact fun _ _ ↦ trivial) Int.measurable_floor
++  exact (h1.add_const (1 / 2 : ℝ)).sub measurable_id
+ 
+ open MeasureTheory in
+ lemma ZetaSum_aux1_5c {a b : ℝ} {s : ℂ} :
+@@ -689,7 +691,8 @@ lemma ZetaSum_aux1_5c {a b : ℝ} {s : ℂ} :
+     AEStronglyMeasurable g
+       (Measure.restrict volume (Ι a b)) := by
+   intro
+-  refine (Measurable.div ?_ <| measurable_id.pow_const _).aestronglyMeasurable
++  refine (Measurable.div (f := fun u : ℝ ↦ |↑⌊u⌋ + 1 / 2 - u|) ?_
++    (measurable_id.pow_const (s.re + 1))).aestronglyMeasurable
+   exact _root_.continuous_abs.measurable.comp measurable_floor_add_half_sub
+ 
+ lemma ZetaSum_aux1_5d {a b : ℝ} (apos : 0 < a) (a_lt_b : a < b) {s : ℂ} (σpos : 0 < s.re) :
+@@ -875,8 +878,9 @@ lemma ZetaBnd_aux1p (N : ℕ) (Npos : 1 ≤ N) {σ : ℝ} (hσ : σ ∈ Ioc 0 2)
+   linarith [hσ.2]
+ 
+ lemma isOpen_aux : IsOpen {z : ℂ | z ≠ 1 ∧ 0 < z.re} := by
+-  refine IsOpen.inter isOpen_ne ?_
+-  exact isOpen_lt (g := fun (z : ℂ) ↦ z.re) (by continuity) (by continuity)
++  have h1 : IsOpen {z : ℂ | z ≠ 1} := isOpen_ne
++  have h2 : IsOpen {z : ℂ | 0 < z.re} := isOpen_lt continuous_const Complex.continuous_re
++  exact h1.inter h2
+ 
+ open MeasureTheory in
+ lemma integrable_log_over_pow {r : ℝ} (rneg : r < 0) {N : ℕ} (Npos : 0 < N) :
+@@ -971,7 +975,7 @@ lemma hasDerivAt_Zeta0Integral {N : ℕ} (Npos : 0 < N) {s : ℂ} (hs : s ∈ {s
+     convert! integrableOn_of_Zeta0_fun_log Npos hs |>.aestronglyMeasurable using 1
+     simp only [F', f]; ext x; ring_nf
+   have IoiSubIoi1 : (Ioi (N : ℝ)) ⊆ {x | 1 < x} :=
+-      fun x hx ↦ lt_of_le_of_lt (by simp only [Nat.one_le_cast]; omega) <| mem_Ioi.mp hx
++      fun x hx ↦ lt_of_le_of_lt (Nat.one_le_cast.mpr Npos) <| mem_Ioi.mp hx
+   have measSetIoi1 : MeasurableSet {x : ℝ | 1 < x} := (isOpen_lt' 1).measurableSet
+   have h_bound1 :
+     ∀ᵐ (x : ℝ) ∂volume.restrict {x | 1 < x}, ∀ z ∈ Metric.ball s ε, ‖F' z x‖ ≤ bound x := by
+@@ -1051,18 +1055,16 @@ lemma HasDerivAt_neg_cpow_over2 {N : ℕ} (Npos : 0 < N) (s : ℂ) :
+ lemma HasDerivAt_cpow_over_var (N : ℕ) {z : ℂ} (z_ne_zero : z ≠ 0) :
+     HasDerivAt (fun z ↦ -(N : ℂ) ^ z / z)
+       (((N : ℂ) ^ z / z ^ 2) - (Real.log N * N ^ z / z)) z := by
+-  simp_rw [div_eq_mul_inv]
+-  convert! HasDerivAt.mul (c := fun z ↦ - (N : ℂ) ^ z) (d := fun z ↦ z⁻¹)
+-    (c' := - (N : ℂ) ^ z * Real.log N)
+-    (d' := - (z ^ 2)⁻¹) ?_ ?_ using 1
+-  · simp only [natCast_log, neg_mul, mul_neg, neg_neg]
+-    ring_nf
+-  · simp only [natCast_log, neg_mul]
+-    apply HasDerivAt.neg
+-    convert! HasDerivAt.const_cpow (c := (N : ℂ)) (f := id) (f' := 1) (x := z) (hasDerivAt_id z)
+-      (by simp [z_ne_zero]) using 1
+-    simp only [id_eq, mul_one]
+-  · exact hasDerivAt_inv z_ne_zero
++  have h1 : HasDerivAt (fun z : ℂ => (N : ℂ) ^ z) ((N : ℂ) ^ z * Complex.log N) z := by
++    simpa using (hasDerivAt_id z).const_cpow (c := (N : ℂ)) (Or.inr z_ne_zero)
++  have h2 := h1.neg.mul (hasDerivAt_inv z_ne_zero)
++  have e : (fun z : ℂ => -(N : ℂ) ^ z / z) = fun z => -(N : ℂ) ^ z * z⁻¹ := by
++    funext w; rw [div_eq_mul_inv]
++  rw [e]
++  convert h2 using 1
++  simp only [Pi.neg_apply, ← natCast_log]
++  field_simp
++  ring
+ 
+ lemma HasDerivAtZeta0 {N : ℕ} (Npos : 0 < N) {s : ℂ} (reS_pos : 0 < s.re) (s_ne_one : s ≠ 1) :
+     HasDerivAt (ζ₀ N) (ζ₀' N s) s := by
+@@ -1348,10 +1350,13 @@ lemma UpperBnd_aux6 {σ t : ℝ} (t_ge : 3 < |t|) (hσ : σ ∈ Ioc (1 / 2) 2)
+     · exact Real.rpow_le_rpow_of_exponent_le (one_le_div (by positivity) |>.mpr N_le_t) (by simp)
+     · apply (mul_le_mul_iff_right₀ (by norm_num)).mpr; simpa using abs_im_le_norm (1 - (σ + t * I))
+   · apply div_le_iff₀ (by norm_num) |>.mpr
+-    rw [Real.rpow_sub (by linarith), Real.rpow_one, div_mul_eq_mul_div, mul_comm]
+-    apply div_le_iff₀ (by positivity) |>.mp
+-    convert! bnd' using 1
+-    rw [← Real.rpow_neg (by linarith), div_rpow_neg_eq_rpow_div (by positivity) (by positivity)]
++    rw [Real.rpow_sub (x := |t|) (by linarith), Real.rpow_one, div_mul_eq_mul_div, mul_comm]
++    have hp : 0 < |t| ^ σ := Real.rpow_pos_of_pos (by linarith) _
++    rw [le_div_iff₀ hp]
++    have hN : ((⌊|t|⌋₊ : ℕ) : ℝ) ^ (-σ) * |t| ^ σ = (|t| / (⌊|t|⌋₊ : ℝ)) ^ σ := by
++      rw [Real.rpow_neg (Nat.cast_nonneg _), Real.div_rpow (abs_nonneg t) (Nat.cast_nonneg _)]
++      field_simp
++    rw [hN]; exact bnd'
+   · apply div_le_iff₀ (by linarith [hσ.1]) |>.mpr
+     rw [mul_assoc, mul_comm, mul_assoc]
+     apply div_le_iff₀' (by positivity) |>.mp
+@@ -1492,6 +1497,7 @@ lemma DerivUpperBnd_aux2 {A σ t : ℝ} (t_gt : 3 < |t|) (hσ : σ ∈ Icc (1 -
+   have h := UpperBnd_aux6 t_gt ⟨σ_gt, hσ.2⟩ neOne Npos N_le_t |>.1
+   rw [(by ring_nf : N ^ (1 - σ) / ‖1 - (↑σ + ↑t * I)‖ ^ 2 =
+           N ^ (1 - σ) / ‖1 - (↑σ + ↑t * I)‖ * 1 / ‖1 - (↑σ + ↑t * I)‖)]
++  rw [div_eq_mul_inv]
+   apply mul_le_mul ?_ ?_ (inv_nonneg.mpr <| norm_nonneg _) ?_
+   · rw [mul_one]; exact le_trans h (by gcongr; exact UpperBnd_aux2 t_gt hσ.1)
+   · rw [inv_eq_one_div, div_le_iff₀ <| norm_pos_iff.mpr <| sub_ne_zero_of_ne neOne.symm,
+@@ -1553,7 +1559,9 @@ theorem DerivUpperBnd_aux5 {A σ t : ℝ} (t_gt : 3 < |t|) (hσ : σ ∈ Icc (1
+     simp only [s]
+     have := ZetaBnd_aux1 N (by omega) hσ (by linarith)
+     simp only [div_cpow_eq_cpow_neg] at this
+-    convert! this using 1; congr; funext x; ring_nf
++    have e : (-((σ : ℂ) + t * I) - 1 : ℂ) = -((σ : ℂ) + t * I + 1) := by ring
++    simp only [e]
++    exact this
+ 
+ theorem DerivUpperBnd_aux6 {A σ t : ℝ} (t_gt : 3 < |t|) (hσ : σ ∈ Icc (1 - A / |t|.log) 2) :
+     let N := ⌊|t|⌋₊;
+@@ -1677,11 +1685,11 @@ theorem DerivUpperBnd_aux7 {A σ t : ℝ} (t_gt : 3 < |t|) (hσ : σ ∈ Icc (1
+       apply setIntegral_congr_fun (by measurability)
+       intro x hx
+       simp only [mem_Ioi] at hx
+-      exact DerivUpperBnd_aux7_1 (lt_of_le_of_lt (mod_cast Npos) hx).le
++      exact DerivUpperBnd_aux7_1 (lt_of_le_of_lt (Nat.one_le_cast.mpr Npos) hx).le
+     _ ≤ ∫ (x : ℝ) in Ioi (N : ℝ), x ^ (-σ - 1) * x.log := by
+       apply setIntegral_mono_on _ _ (by measurability)
+       · intro x hx
+-        exact DerivUpperBnd_aux7_2 (lt_of_le_of_lt (mod_cast Npos) hx).le
++        exact DerivUpperBnd_aux7_2 (lt_of_le_of_lt (Nat.one_le_cast.mpr Npos) hx).le
+       · apply DerivUpperBnd_aux7_5 σpos (mod_cast Npos)
+       apply DerivUpperBnd_aux7_4 σpos (mod_cast Npos)
+     _ = 1 / σ^2 * N ^ (-σ) + 1 / σ * N ^ (-σ) * Real.log N :=
+@@ -2620,8 +2628,8 @@ lemma ZetaNoZerosInBox (T : ℝ) :
+       choose! I A B using h
+       choose a s using exists_seq_strictAnti_tendsto (0: ℝ)
+       apply ((isCompact_closedBall _ _).isSeqCompact
+-        fun and=>(A _ (s.2.1 and)).le.trans (s.2.2.bddAbove_range.some_mem ⟨and, rfl⟩)).elim
+-      simp only [Metric.mem_ball, dist_eq_norm_sub] at A
++        fun and=>(Metric.mem_ball.mp (A _ (s.2.1 and))).le.trans (s.2.2.bddAbove_range.some_mem ⟨and, rfl⟩)).elim
++      simp only [mem_ball_iff_norm] at A
+       refine fun and ⟨a, H, S, M⟩=> ?_
+       refine absurd (tendsto_nhds_unique M (tendsto_sub_nhds_zero_iff.1
+         (( squeeze_zero_norm fun and=>le_of_lt (A _ (s.2.1 _) ) )
+@@ -2662,7 +2670,7 @@ lemma ZetaNoZerosInBox (T : ℝ) :
+ lemma LogDerivZetaHoloOn {S : Set ℂ} (s_ne_one : 1 ∉ S)
+     (nonzero : ∀ s ∈ S, ζ s ≠ 0) :
+     HolomorphicOn (fun s ↦ ζ' s / ζ s) S := by
+-  apply DifferentiableOn.div _ _ nonzero <;> intro s hs <;> apply DifferentiableAt.differentiableWithinAt
++  apply DifferentiableOn.fun_div _ _ nonzero <;> intro s hs <;> apply DifferentiableAt.differentiableWithinAt
+   · apply differentiableAt_deriv_riemannZeta
+     exact ne_of_mem_of_not_mem hs s_ne_one
+   · apply differentiableAt_riemannZeta
+@@ -2923,7 +2931,6 @@ theorem triv_bound_zeta :  ∃C ≥ 0, ∀(σ₀ t : ℝ), 1 < σ₀ →
+         ring_nf at U
+         ring_nf
+         norm_cast at U
+-        norm_cast
+       _ ≤ const + (σ₀ - 1)⁻¹ := by
+         simp [norm_inv]
+         have pos : 0 ≤ σ₀ - 1 := by
+diff --git a/Zeta23/GammaFacts/IntMu.lean b/Zeta23/GammaFacts/IntMu.lean
+index 4e74f60..f2cd2e6 100644
+--- a/Zeta23/GammaFacts/IntMu.lean
++++ b/Zeta23/GammaFacts/IntMu.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -70,7 +71,7 @@ lemma integral_main_eq {T : ℝ} (hT : 0 < T) :
+     refine ContinuousOn.mul continuousOn_const ?_
+     intro τ hτ
+     have hτ0 : (0 : ℝ) < τ := lt_of_lt_of_le hT hτ.1
+-    exact ((Real.continuousAt_log (by positivity)).comp
++    exact ((Real.continuousAt_log (by (try simp only [id_eq]); (try beta_reduce); positivity)).comp
+       (continuousAt_id.div_const _)).continuousWithinAt
+   rw [integral_eq_sub_of_hasDerivAt hftc hcont]
+   have h2T : Real.log (2 * T / (2 * Real.pi)) = Real.log 2 + Real.log (T / (2 * Real.pi)) := by
+@@ -103,7 +104,7 @@ theorem int_mu_of_stirling (hst : StirlingHyp) :
+     refine ContinuousOn.mul continuousOn_const ?_
+     intro τ hτ
+     have hτ0 : (0 : ℝ) < τ := lt_of_lt_of_le hT0 hτ.1
+-    exact ((Real.continuousAt_log (by positivity)).comp
++    exact ((Real.continuousAt_log (by (try simp only [id_eq]); (try beta_reduce); positivity)).comp
+       (continuousAt_id.div_const _)).continuousWithinAt
+   have hsplit : (∫ τ in T..(2 * T), Zeta23.mu τ)
+       = (∫ τ in T..(2 * T), (1 / (2 * Real.pi)) * Real.log (τ / (2 * Real.pi)))
+@@ -131,7 +132,7 @@ theorem int_mu_of_stirling (hst : StirlingHyp) :
+     rw [Set.uIcc_of_le (by linarith)]
+     intro τ hτ
+     have hτ0 : (0 : ℝ) < τ := lt_of_lt_of_le hT0 hτ.1
+-    exact (continuousAt_const.div (continuousAt_pow _ _) (by positivity)).continuousWithinAt
++    exact (continuousAt_const.div₀ (continuousAt_pow _ _) (by (try beta_reduce); positivity)).continuousWithinAt
+   have hCint : ∫ τ in T..(2 * T), C / τ ^ 2 = C / (2 * T) := by
+     have hftc2 : ∀ τ ∈ Set.uIcc T (2 * T),
+         HasDerivAt (fun x : ℝ => -C / x) (C / τ ^ 2) τ := by
+@@ -212,7 +213,7 @@ lemma integral_main_sq_eq {T : ℝ} (hT : 0 < T) :
+     rw [Set.uIcc_of_le (by linarith)]
+     intro τ hτ
+     have hτ0 : (0 : ℝ) < τ := lt_of_lt_of_le hT hτ.1
+-    exact (((Real.continuousAt_log (by positivity)).comp
++    exact (((Real.continuousAt_log (by (try simp only [id_eq]); (try beta_reduce); positivity)).comp
+       (continuousAt_id.div_const _)).pow 2).continuousWithinAt
+   rw [integral_eq_sub_of_hasDerivAt hftc hcont]
+   have h2T : Real.log (2 * T / (2 * Real.pi)) = Real.log 2 + Real.log (T / (2 * Real.pi)) := by
+@@ -343,7 +344,7 @@ theorem int_mu_sq_of_stirling (hst : StirlingHyp) :
+     rw [Set.uIcc_of_le (by linarith)]
+     intro τ hτ
+     have hτ0 : (0 : ℝ) < τ := lt_of_lt_of_le hT0 hτ.1
+-    exact ((continuousAt_const.mul ((Real.continuousAt_log (by positivity)).comp
++    exact ((continuousAt_const.mul ((Real.continuousAt_log (by (try simp only [id_eq]); (try beta_reduce); positivity)).comp
+       (continuousAt_id.div_const _))).pow 2).continuousWithinAt
+   have hCtau2 : IntervalIntegrable
+       (fun τ : ℝ => C / τ ^ 2 * (2 * ((L + m) / (2 * Real.pi)) + C)) volume T (2 * T) := by
+@@ -351,8 +352,8 @@ theorem int_mu_sq_of_stirling (hst : StirlingHyp) :
+     rw [Set.uIcc_of_le (by linarith)]
+     intro τ hτ
+     have hτ0 : (0 : ℝ) < τ := lt_of_lt_of_le hT0 hτ.1
+-    exact ((continuousAt_const.div (continuousAt_pow _ _) (by positivity)).mul
+-      continuousAt_const).continuousWithinAt
++    apply ContinuousAt.continuousWithinAt
++    fun_prop (disch := positivity)
+   have hmain2 : ∫ τ in T..(2 * T), ((1 / (2 * Real.pi)) * Real.log (τ / (2 * Real.pi))) ^ 2
+       = (1 / (4 * Real.pi ^ 2)) * (T * (ell1 T ^ 2 + 1 - 2 * m ^ 2)) := by
+     rw [show (fun τ : ℝ => ((1 / (2 * Real.pi)) * Real.log (τ / (2 * Real.pi))) ^ 2)
+@@ -388,7 +389,7 @@ theorem int_mu_sq_of_stirling (hst : StirlingHyp) :
+       rw [Set.uIcc_of_le (by linarith)]
+       intro τ hτ
+       have hτ0 : (0 : ℝ) < τ := lt_of_lt_of_le hT0 hτ.1
+-      exact (continuousAt_const.div (continuousAt_pow _ _)
++      exact (continuousAt_const.div₀ (continuousAt_pow _ _)
+         (by positivity)).continuousWithinAt
+     rw [integral_eq_sub_of_hasDerivAt hftc2 hCtau]
+     field_simp
+diff --git a/Zeta23/GammaFacts/Series.lean b/Zeta23/GammaFacts/Series.lean
+index 2c6cf90..50f0f97 100644
+--- a/Zeta23/GammaFacts/Series.lean
++++ b/Zeta23/GammaFacts/Series.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -432,7 +433,7 @@ theorem hasSum_digamma_series {z : ℂ} (hz : z ∈ Complex.integerComplement) :
+       exact mul_div_cancel_left₀ _ hsne
+     have hd : DifferentiableAt ℂ
+         (fun s : ℂ => (Complex.Gamma s)⁻¹ / (s * Complex.exp (γc * s))) z := by
+-      refine DifferentiableAt.div ?_ (hgdiff z) hgne
++      refine DifferentiableAt.fun_div ?_ (hgdiff z) hgne
+       exact Complex.differentiable_one_div_Gamma z
+     exact hd.congr_of_eventuallyEq hev.symm
+   have hldinv : logDeriv (fun s => (Complex.Gamma s)⁻¹) z = -Complex.digamma z := by
+diff --git a/Zeta23/GammaFacts/StirlingVert.lean b/Zeta23/GammaFacts/StirlingVert.lean
+index 21a325d..7514c77 100644
+--- a/Zeta23/GammaFacts/StirlingVert.lean
++++ b/Zeta23/GammaFacts/StirlingVert.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -69,7 +70,7 @@ theorem integral_inv_add_eq_log_sub {w : ℂ} (hw : 0 < w.re) {m : ℝ} (hm : 0
+     ∫ x in m..(m + 1), ((x : ℂ) + w)⁻¹
+       = Complex.log (((m + 1 : ℝ) : ℂ) + w) - Complex.log ((m : ℂ) + w) := by
+   have hcont : ContinuousOn (fun x : ℝ => ((x : ℂ) + w)⁻¹) (uIcc m (m + 1)) := by
+-    apply ContinuousOn.inv₀ (by fun_prop)
++    apply ContinuousOn.fun_inv₀ (by fun_prop)
+     intro x hx
+     rw [uIcc_of_le (by linarith)] at hx
+     exact add_ne_zero hw (by linarith [hx.1])
+@@ -112,7 +113,7 @@ theorem integral_inv_add_eq {w : ℂ} (hw : 0 < w.re) {m : ℝ} (hm : 0 ≤ m) :
+   have hR : IntervalIntegrable (fun x : ℝ =>
+       ((x - m : ℝ) : ℂ) ^ 2 / (((m : ℂ) + w) ^ 2 * ((x : ℂ) + w))) volume m (m + 1) := by
+     apply ContinuousOn.intervalIntegrable
+-    apply ContinuousOn.div (by fun_prop) (by fun_prop)
++    apply ContinuousOn.div₀ (by fun_prop) (by fun_prop)
+     intro x hx
+     rw [uIcc_of_le (by linarith)] at hx
+     exact mul_ne_zero (pow_ne_zero _ hmw) (add_ne_zero hw (by linarith [hx.1]))
+@@ -145,7 +146,7 @@ theorem norm_eps_le {w : ℂ} (hw : 0 < w.re) (ht : 1 / 2 ≤ |w.im|) {m : ℝ}
+     _ ≤ ∫ x in m..(m + 1), (x - m) ^ 2 / (‖(m : ℂ) + w‖ ^ 2 * |w.im|) := by
+         apply intervalIntegral.integral_mono_on (by linarith)
+         · refine (ContinuousOn.intervalIntegrable ?_).norm
+-          apply ContinuousOn.div (by fun_prop) (by fun_prop)
++          apply ContinuousOn.div₀ (by fun_prop) (by fun_prop)
+           intro x hx
+           rw [uIcc_of_le (by linarith)] at hx
+           exact mul_ne_zero (pow_ne_zero _ hmw) (add_ne_zero hw (by linarith [hx.1]))
+diff --git a/Zeta23/Hypotheses/GzGp.lean b/Zeta23/Hypotheses/GzGp.lean
+index 1d2f4b6..da698e4 100644
+--- a/Zeta23/Hypotheses/GzGp.lean
++++ b/Zeta23/Hypotheses/GzGp.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -46,8 +47,8 @@ lemma phi_neg (u : ℝ) : P.phi T (-u) = P.phi T u := by simp [Params.phi, abs_n
+ /-- h_{f_k}(z) = φ̂(z − τ_k)  ([subsec:family] after [eq:fk]). -/
+ lemma paperFT_fk (k : ℤ) (z : ℂ) : paperFT (P.fk T k) z = P.phiHat T (z - P.tau T k) := by
+   unfold paperFT Params.phiHat Params.fk paperFT
+-  congr 1
+-  ext u
++  refine MeasureTheory.integral_congr_ae (Filter.Eventually.of_forall fun u => ?_)
++  beta_reduce
+   rw [mul_assoc, ← Complex.exp_add]
+   congr 2
+   ring
+@@ -59,8 +60,7 @@ lemma phiHat_conj (z : ℂ) : P.phiHat T (conj z) = conj (P.phiHat T z) := by
+       = conj (∫ u : ℝ, (P.phi T u : ℂ) * cexp (I * z * (u : ℂ)))
+   calc (∫ u : ℝ, (P.phi T u : ℂ) * cexp (I * conj z * (u : ℂ)))
+       = ∫ u : ℝ, (fun v : ℝ => conj ((P.phi T v : ℂ) * cexp (I * z * (v : ℂ)))) (-u) := by
+-        congr 1
+-        ext u
++        refine MeasureTheory.integral_congr_ae (Filter.Eventually.of_forall fun u => ?_)
+         simp only [map_mul, Complex.conj_ofReal, ← Complex.exp_conj, Complex.conj_I,
+           phi_neg, Complex.ofReal_neg, map_neg]
+         congr 2
+@@ -98,8 +98,7 @@ lemma fk_tsupport (hφsupp : tsupport (P.phi T) ⊆ Icc (-(P.L T / 2)) (P.L T /
+ lemma Gz_eq_W (Z : ZeroConfig) (k l : Fin (P.d T)) :
+     Z.Gz P T k l = Z.W (P.fk T k) (P.fk T l) := by
+   unfold ZeroConfig.Gz ZeroConfig.W ZeroConfig.Gsummand ZeroConfig.Wsummand
+-  congr 1
+-  ext ρ
++  refine tsum_congr fun ρ => ?_
+   rw [paperFT_fk, paperFT_fk, ← Complex.conj_ofReal (P.tau T l), ← map_sub,
+     phiHat_conj, Complex.conj_conj, Complex.conj_ofReal]
+ 
+diff --git a/Zeta23/LinAlg/Inertia.lean b/Zeta23/LinAlg/Inertia.lean
+index 0d1de40..80cc726 100644
+--- a/Zeta23/LinAlg/Inertia.lean
++++ b/Zeta23/LinAlg/Inertia.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -124,10 +125,11 @@ theorem posIndex_add_le {Q₁ Q₂ : Matrix m m 𝕜}
+     _ ≤ Module.finrank 𝕜 (LinearMap.range L) := by
+         apply Submodule.finrank_mono
+         rintro y ⟨⟨x, hxV⟩, rfl⟩; exact ⟨x, rfl⟩
+-    _ = P.rank := rfl
++    _ = P.rank := Matrix.finrank_range_mulVecLin _
+     _ ≤ (hermPosPart hQ₁).rank + (hermPosPart hQ₂).rank := by
+         -- `rank(A+B) ≤ rank A + rank B` via `range(A+B) ⊆ range A ⊔ range B`.
+-        unfold Matrix.rank
++        rw [← Matrix.finrank_range_mulVecLin, ← Matrix.finrank_range_mulVecLin,
++          ← Matrix.finrank_range_mulVecLin]
+         refine le_trans (Submodule.finrank_mono ?_)
+           (Submodule.finrank_add_le_finrank_add_finrank _ _)
+         rintro _ ⟨x, rfl⟩
+diff --git a/Zeta23/LinAlg/Sylvester.lean b/Zeta23/LinAlg/Sylvester.lean
+index f7ecf0e..aa7734e 100644
+--- a/Zeta23/LinAlg/Sylvester.lean
++++ b/Zeta23/LinAlg/Sylvester.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -109,7 +110,7 @@ theorem finrank_le_posIndex_of_posDefOn {A : Matrix n n 𝕜} (hA : A.IsHermitia
+         apply Submodule.finrank_mono
+         rintro y ⟨⟨x, hxW⟩, rfl⟩
+         exact ⟨x, rfl⟩
+-    _ = (hermPosPart hA).rank := rfl
++    _ = (hermPosPart hA).rank := Matrix.finrank_range_mulVecLin _
+     _ = posIndex hA := rank_hermPosPart hA
+ 
+ open Unitary in
+@@ -289,7 +290,7 @@ theorem hermForm_gt_on_range_truncPos {A : Matrix n n 𝕜} (hA : A.IsHermitian)
+ lemma finrank_range_truncPos {A : Matrix n n 𝕜} (hA : A.IsHermitian) (θ : ℝ) :
+     Module.finrank 𝕜 (LinearMap.range (specMap hA (fun t => (t - θ)⁺)).mulVecLin)
+       = posIndexAbove hA θ := by
+-  show (specMap hA (fun t => (t - θ)⁺)).rank = _
++  rw [Matrix.finrank_range_mulVecLin]
+   rw [rank_specMap]; unfold posIndexAbove
+   congr 1; ext i
+   simp only [mem_filter, mem_univ, true_and, ne_eq, posPart_eq_zero, not_le,
+@@ -298,7 +299,7 @@ lemma finrank_range_truncPos {A : Matrix n n 𝕜} (hA : A.IsHermitian) (θ : 
+ /-- The dimension of `range A₊` is `posIndex hA`. -/
+ lemma finrank_range_hermPosPart {A : Matrix n n 𝕜} (hA : A.IsHermitian) :
+     Module.finrank 𝕜 (LinearMap.range (hermPosPart hA).mulVecLin) = posIndex hA := by
+-  rw [← rank_hermPosPart hA]; rfl
++  rw [← rank_hermPosPart hA]; exact Matrix.finrank_range_mulVecLin _
+ 
+ /-- **Sylvester's law of inertia (subspace characterization)**. -/
+ theorem posIndex_eq_max_finrank_posDefOn {A : Matrix n n 𝕜} (hA : A.IsHermitian) :
+diff --git a/Zeta23/PiFacts.lean b/Zeta23/PiFacts.lean
+index cfc6ff9..71697bd 100644
+--- a/Zeta23/PiFacts.lean
++++ b/Zeta23/PiFacts.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -145,11 +146,13 @@ theorem PiX_continuous {X : ℝ} (hX : 0 < X) : Continuous (PiX X) := by
+   unfold PiX
+   simp only []
+   refine Continuous.add ?_ ?_
+-  · refine Continuous.div continuous_const ?_ fun τ => ?_
++  · refine Continuous.div₀ (g := fun τ : ℝ => 2 * Real.pi * (1 / 4 + τ ^ 2)) continuous_const ?_ fun τ => ?_
+     · exact continuous_const.mul (continuous_const.add (continuous_pow 2))
+     · positivity
+-  · refine continuous_const.mul (Complex.continuous_re.comp ?_)
+-    refine Continuous.div ?_ hscont hsne
++  · refine continuous_const.mul (Complex.continuous_re.comp
++      (f := fun τ : ℝ => (((X : ℂ) ^ (1 / 2 + Complex.I * (τ : ℂ)) - 1) /
++        (1 / 2 + Complex.I * (τ : ℂ)))) ?_)
++    refine Continuous.div₀ ?_ hscont hsne
+     exact (hscont.const_cpow (Or.inl hXc0)).sub continuous_const
+ 
+ /-! ### [eq:Bdef]: the pointwise bound |ν_X(τ)| ≤ B + log⁺(|τ|/4T), B = l + 4√X
+diff --git a/Zeta23/PrimeSideA/Basic.lean b/Zeta23/PrimeSideA/Basic.lean
+index 7555aaf..2d06ee4 100644
+--- a/Zeta23/PrimeSideA/Basic.lean
++++ b/Zeta23/PrimeSideA/Basic.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -1276,7 +1277,8 @@ lemma GentryA_diag_eq (hΓ : Zeta23.GammaFacts) (hF : LocalHypsCore cϱ p F) (k
+   have htrans : (∫ τ, F.phiHat (τ - p.tau k) * F.phiHat (τ - p.tau k) * Zeta23.nuX p.X τ)
+       = ∫ r, F.phiHat r ^ 2 * Zeta23.nuX p.X (p.tau k + r) := by
+     rw [← integral_add_right_eq_self _ (p.tau k)]
+-    congr 1; funext r; simp only [add_sub_cancel_right]; ring_nf
++    refine MeasureTheory.integral_congr_ae (Filter.Eventually.of_forall fun r => ?_)
++    beta_reduce; simp only [add_sub_cancel_right]; ring_nf
+   rw [htrans]
+   have hν : ∀ r, F.phiHat r ^ 2 * Zeta23.nuX p.X (p.tau k + r)
+       = (F.phiHat r ^ 2 * Zeta23.mu (p.tau k + r) + F.phiHat r ^ 2 * Zeta23.PiX p.X (p.tau k + r))
+diff --git a/Zeta23/PrimeSideA/EndsCore.lean b/Zeta23/PrimeSideA/EndsCore.lean
+index a25c85d..b2a41cc 100644
+--- a/Zeta23/PrimeSideA/EndsCore.lean
++++ b/Zeta23/PrimeSideA/EndsCore.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -407,7 +408,7 @@ theorem setIntegral_psiA_Ioi_mono (hF : LocalHypsCoreW cϱ p F) {Δ : ℝ} (hΔ
+     ∫ r in Set.Ioi Δ, psiA cϱ p r ≤ ∫ r in Set.Ioi 0, psiA cϱ p r :=
+   setIntegral_mono_set hF.psi_integrable.integrableOn
+     (Filter.Eventually.of_forall fun r => psiA_nonneg_of hF r)
+-    (Set.Ioi_subset_Ioi hΔ).eventuallyLE
++    (Filter.EventuallySubset.of_subset (Set.Ioi_subset_Ioi hΔ))
+ 
+ /-- Generic: for f ≥ 0 antitone on [0,∞) and integrable on (Δ,∞), Δ ≥ 0, h > 0:
+ Σ_{j<n} f(Δ + j h) ≤ f(Δ) + h⁻¹ ∫_{(Δ,∞)} f  (j = 0 term + antitone comparison on each cell
+@@ -461,7 +462,8 @@ theorem sum_grid_le_of_antitoneOn {f : ℝ → ℝ} (hf : AntitoneOn f (Set.Ici
+           rw [intervalIntegral.integral_of_le h0m]
+           exact setIntegral_mono_set hint
+             (ae_restrict_of_forall_mem measurableSet_Ioi fun x hx => h0 x (hΔ.trans (le_of_lt hx)))
+-            (LE.le.eventuallyLE fun x hx => lt_of_le_of_lt (hΔa 0) hx.1)
++            (Filter.EventuallySubset.of_subset fun x hx =>
++              Set.mem_Ioi.mpr (lt_of_le_of_lt (hΔa 0) (Set.mem_Ioc.mp hx).1))
+ 
+ /-- grid sum vs integral (ψ antitone): Σ_{j<n} ψ(Δ + j h) ≤ ψ(Δ) + h⁻¹ ∫_{(Δ,∞)} ψ. -/
+ theorem sum_psiA_grid_le (hF : LocalHypsCoreW cϱ p F) {Δ h : ℝ} (hΔ : 0 ≤ Δ) (hh : 0 < h) (n : ℕ) :
+diff --git a/Zeta23/PrimeSideA/EndsE1.lean b/Zeta23/PrimeSideA/EndsE1.lean
+index 2ffe779..5352616 100644
+--- a/Zeta23/PrimeSideA/EndsE1.lean
++++ b/Zeta23/PrimeSideA/EndsE1.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -113,7 +114,7 @@ theorem W1b (hF : LocalHypsCoreW cϱ p F) (hT : 1 ≤ p.T) :
+ theorem antitone_setIntegral_psiA_sq_Ioi (hF : LocalHypsCoreW cϱ p F) :
+     Antitone (fun u : ℝ => ∫ r in Set.Ioi u, psiA cϱ p r ^ 2) := fun _ _ huv =>
+   setIntegral_mono_set hF.psi_sq_integrable.integrableOn
+-    (Filter.Eventually.of_forall fun _ => sq_nonneg _) (Set.Ioi_subset_Ioi huv).eventuallyLE
++    (Filter.Eventually.of_forall fun _ => sq_nonneg _) (Filter.EventuallySubset.of_subset (Set.Ioi_subset_Ioi huv))
+ 
+ /-- (W1c) ∫_0^1 J(u)(1+u)² du ≤ 32L, J(u) := ∫_{(u,∞)}ψ² ≤ 8L. -/
+ theorem W1c (hF : LocalHypsCoreW cϱ p F) :
+@@ -448,7 +449,7 @@ theorem setIntegral_rho_div_gwt_le (hF : LocalHypsCoreW cϱ p F) (_hν : NuBound
+   have hJ_anti : Antitone (fun u : ℝ => ∫ r in Set.Ioi u, psiA cϱ p r ^ 2) := by
+     intro u v huv
+     exact setIntegral_mono_set hF.psi_sq_integrable.integrableOn
+-      (ae_of_all _ fun r => sq_nonneg _) (Set.Ioi_subset_Ioi huv).eventuallyLE
++      (ae_of_all _ fun r => sq_nonneg _) (Filter.EventuallySubset.of_subset (Set.Ioi_subset_Ioi huv))
+   have hJ_meas : Measurable (fun u : ℝ => ∫ r in Set.Ioi u, psiA cϱ p r ^ 2) :=
+     hJ_anti.measurable
+   have hW_nonneg : ∀ u, 0 ≤ Wfun cϱ p u := fun u =>
+@@ -654,10 +655,10 @@ theorem calE1_maj_bound :
+   have hdistc : Continuous (distB p) := by unfold distB; fun_prop
+   have hgc : ContinuousOn (gwt p) (Icc p.T (2 * p.T)) := by
+     unfold gwt
+-    refine ContinuousOn.inv₀ (by fun_prop) fun τ hτ => ?_
++    refine ContinuousOn.fun_inv₀ (by fun_prop) fun τ hτ => ?_
+     have := distB_nonneg (p := p) hτ; positivity
+   have hρg : ContinuousOn (fun τ => rho p F τ / gwt p τ) (Icc p.T (2 * p.T)) :=
+-    hρc.continuousOn.div hgc fun τ hτ => (gwt_pos hτ).ne'
++    hρc.continuousOn.div₀ hgc fun τ hτ => (gwt_pos hτ).ne'
+   have hfst : ∀ {f : ℝ → ℝ}, ContinuousOn f (Icc p.T (2 * p.T)) →
+       ContinuousOn (fun q : ℝ × ℝ => f q.1) (sqI p) := fun hf =>
+     hf.comp continuous_fst.continuousOn fun q hq => hq.1
+@@ -691,7 +692,7 @@ theorem calE1_maj_bound :
+           (rho p F q.1 / gwt p q.1 * gwt p q.2 + gwt p q.1 * (rho p F q.2 / gwt p q.2))
+         = p.L ^ 2 * B ^ 2 * (R * G + G * R) := by
+       rw [integral_const_mul, integral_add hM1i hM2i]
+-      congr 1
++      refine congrArg (fun t => p.L ^ 2 * B ^ 2 * t) ?_
+       unfold sqI
+       rw [Measure.volume_eq_prod, setIntegral_prod_mul (fun τ => rho p F τ / gwt p τ) (gwt p),
+         setIntegral_prod_mul (gwt p) (fun τ => rho p F τ / gwt p τ)]
+@@ -709,12 +710,13 @@ theorem calE1_maj_bound :
+     have hlog0 : 0 ≤ Real.log p.T := Real.log_nonneg hT1
+     have h1 : (p.h)⁻¹ * (32 * p.L + 4 / 3 * (cϱ / p.w) ^ 2 * Real.log p.T)
+         ≤ p.L * (32 * p.L + 4 / 3 * cϱ ^ 2 * (2 * p.l)) := by
+-      apply mul_le_mul hhL _ (by positivity) hL0.le
++      refine mul_le_mul hhL ?_ (by positivity) hL0.le
+       gcongr
+     have hLl2 : p.L ^ 2 ≤ 2 * (p.L * p.l) := by nlinarith
+     have hLl1 : 1 ≤ p.L * p.l := by nlinarith
+-    have hc2 : cϱ ^ 2 ≤ cϱ ^ 2 * (p.L * p.l) := by nlinarith [sq_nonneg cϱ]
+-    nlinarith
++    have hc2 : cϱ ^ 2 ≤ cϱ ^ 2 * (p.L * p.l) := le_mul_of_one_le_right (sq_nonneg _) hLl1
++    have hnn : 0 ≤ cϱ ^ 2 * (p.L * p.l) := mul_nonneg (sq_nonneg _) (by linarith)
++    linarith
+   calc ∫ q in sqI p, majK1 p F ν q ≤ p.L ^ 2 * B ^ 2 * (R * G + G * R) := hmain
+     _ = 2 * (p.L ^ 2 * B ^ 2) * (R * G) := by ring
+     _ ≤ 2 * (p.L ^ 2 * B ^ 2) * ((180 + 40 * cϱ ^ 2) * (p.L * p.l) * 2) := by
+@@ -722,6 +724,7 @@ theorem calE1_maj_bound :
+     _ = 4 * (180 + 40 * cϱ ^ 2) * (p.L ^ 3 * B ^ 2 * p.l) := by ring
+ 
+ 
++set_option maxHeartbeats 1600000 in
+ /-- **Majorant bound behind 𝓔₁, L-intrinsic form** (no bandwidth cap):
+ ∬_{I×I} majK1(ν) ≤ C·L³B²·(L + l) for T ≥ T₀ (l = log(T/2π) carries the genuine log T). -/
+ theorem calE1_maj_bound_L :
+@@ -765,10 +768,10 @@ theorem calE1_maj_bound_L :
+   have hdistc : Continuous (distB p) := by unfold distB; fun_prop
+   have hgc : ContinuousOn (gwt p) (Icc p.T (2 * p.T)) := by
+     unfold gwt
+-    refine ContinuousOn.inv₀ (by fun_prop) fun τ hτ => ?_
++    refine ContinuousOn.fun_inv₀ (by fun_prop) fun τ hτ => ?_
+     have := distB_nonneg (p := p) hτ; positivity
+   have hρg : ContinuousOn (fun τ => rho p F τ / gwt p τ) (Icc p.T (2 * p.T)) :=
+-    hρc.continuousOn.div hgc fun τ hτ => (gwt_pos hτ).ne'
++    hρc.continuousOn.div₀ hgc fun τ hτ => (gwt_pos hτ).ne'
+   have hfst : ∀ {f : ℝ → ℝ}, ContinuousOn f (Icc p.T (2 * p.T)) →
+       ContinuousOn (fun q : ℝ × ℝ => f q.1) (sqI p) := fun hf =>
+     hf.comp continuous_fst.continuousOn fun q hq => hq.1
+@@ -802,7 +805,7 @@ theorem calE1_maj_bound_L :
+           (rho p F q.1 / gwt p q.1 * gwt p q.2 + gwt p q.1 * (rho p F q.2 / gwt p q.2))
+         = p.L ^ 2 * B ^ 2 * (R * G + G * R) := by
+       rw [integral_const_mul, integral_add hM1i hM2i]
+-      congr 1
++      refine congrArg (fun t => p.L ^ 2 * B ^ 2 * t) ?_
+       unfold sqI
+       rw [Measure.volume_eq_prod, setIntegral_prod_mul (fun τ => rho p F τ / gwt p τ) (gwt p),
+         setIntegral_prod_mul (gwt p) (fun τ => rho p F τ / gwt p τ)]
+@@ -820,19 +823,28 @@ theorem calE1_maj_bound_L :
+     have hlog0 : 0 ≤ Real.log p.T := Real.log_nonneg hT1
+     have h1 : (p.h)⁻¹ * (32 * p.L + 4 / 3 * (cϱ / p.w) ^ 2 * Real.log p.T)
+         ≤ p.L * (32 * p.L + 4 / 3 * cϱ ^ 2 * (2 * p.l)) := by
+-      apply mul_le_mul hhL _ (by positivity) hL0.le
++      refine mul_le_mul hhL ?_ (by positivity) hL0.le
+       gcongr
+     set M := p.L * (p.L + p.l) with hM
+     have hLL : p.L ^ 2 ≤ M := by rw [hM]; nlinarith
+     have hLl' : p.L * p.l ≤ M := by rw [hM]; nlinarith
+     have hM1 : 1 ≤ M := by rw [hM]; nlinarith
+-    have hc2 : cϱ ^ 2 ≤ cϱ ^ 2 * M := by nlinarith [sq_nonneg cϱ]
++    have hc2 : cϱ ^ 2 ≤ cϱ ^ 2 * M := le_mul_of_one_le_right (sq_nonneg _) hM1
+     have hc3 : cϱ ^ 2 * (p.L * p.l) ≤ cϱ ^ 2 * M := mul_le_mul_of_nonneg_left hLl' (sq_nonneg _)
+-    nlinarith
++    have hnn : 0 ≤ cϱ ^ 2 * M := mul_nonneg (sq_nonneg _) (by linarith)
++    clear_value M
++    refine le_trans hR ?_
++    generalize (p.h)⁻¹ * (32 * p.L + 4 / 3 * (cϱ / p.w) ^ 2 * Real.log p.T) = X at h1 ⊢
++    generalize (cϱ / p.w) ^ 2 = u at hcw h1 ⊢
++    generalize p.L = L at *
++    generalize p.l = l at *
++    linarith only [h1, hcw, hLL, hLl', hc2, hc3, hnn]
++  clear_value R G
+   calc ∫ q in sqI p, majK1 p F ν q ≤ p.L ^ 2 * B ^ 2 * (R * G + G * R) := hmain
+     _ = 2 * (p.L ^ 2 * B ^ 2) * (R * G) := by ring
+-    _ ≤ 2 * (p.L ^ 2 * B ^ 2) * ((90 + 32 * cϱ ^ 2) * (p.L * (p.L + p.l)) * 2) := by
+-        gcongr
++    _ ≤ 2 * (p.L ^ 2 * B ^ 2) * ((90 + 32 * cϱ ^ 2) * (p.L * (p.L + p.l)) * 2) :=
++        mul_le_mul_of_nonneg_left (mul_le_mul hRle hIg hG0
++          (mul_nonneg (by positivity) (mul_nonneg hL0.le (by linarith)))) (by positivity)
+     _ = 4 * (90 + 32 * cϱ ^ 2) * (p.L ^ 3 * B ^ 2 * (p.L + p.l)) := by ring
+ 
+ end Bounds
+@@ -853,10 +865,10 @@ theorem abs_calE1_le_maj (hνc : Continuous ν) (hF : LocalHypsCoreW cϱ p F) (_
+   have hdistc : Continuous (distB p) := by unfold distB; fun_prop
+   have hgc : ContinuousOn (gwt p) (Icc p.T (2 * p.T)) := by
+     unfold gwt
+-    refine ContinuousOn.inv₀ (by fun_prop) fun τ hτ => ?_
++    refine ContinuousOn.fun_inv₀ (by fun_prop) fun τ hτ => ?_
+     have := distB_nonneg (p := p) hτ; positivity
+   have hρg : ContinuousOn (fun τ => rho p F τ / gwt p τ) (Icc p.T (2 * p.T)) :=
+-    hρc.continuousOn.div hgc fun τ hτ => (gwt_pos hτ).ne'
++    hρc.continuousOn.div₀ hgc fun τ hτ => (gwt_pos hτ).ne'
+   have hfst : ∀ {f : ℝ → ℝ}, ContinuousOn f (Icc p.T (2 * p.T)) →
+       ContinuousOn (fun q : ℝ × ℝ => f q.1) (sqI p) := fun hf =>
+     hf.comp continuous_fst.continuousOn fun q hq => hq.1
+diff --git a/Zeta23/PrimeSideA/EndsE2.lean b/Zeta23/PrimeSideA/EndsE2.lean
+index 2d6fd06..40df1bb 100644
+--- a/Zeta23/PrimeSideA/EndsE2.lean
++++ b/Zeta23/PrimeSideA/EndsE2.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -157,7 +158,7 @@ theorem setIntegral_compl_sqI_majK2_le (hνc : Continuous ν) (hF : LocalHypsCor
+     have h1 : ∫ q in (sqI p)ᶜ, majK2 cϱ p ν q ≤ ∫ q in S₁ ∪ S₂, majK2 cϱ p ν q :=
+       setIntegral_mono_set habs.integrableOn
+         (Filter.Eventually.of_forall fun q => hMnn q)
+-        hsub.eventuallyLE
++        (Filter.EventuallySubset.of_subset hsub)
+     refine h1.trans ?_
+     rw [← Set.union_sdiff_self]
+     rw [setIntegral_union disjoint_sdiff_self_right (hmS₂.diff hmS₁)
+@@ -165,7 +166,7 @@ theorem setIntegral_compl_sqI_majK2_le (hνc : Continuous ν) (hF : LocalHypsCor
+     have hmono : ∫ q in S₂ \ S₁, majK2 cϱ p ν q ≤ ∫ q in S₂, majK2 cϱ p ν q :=
+       setIntegral_mono_set habs.integrableOn
+         (Filter.Eventually.of_forall fun q => hMnn q)
+-        ((Set.sdiff_subset : S₂ \ S₁ ⊆ S₂).eventuallyLE)
++        (Filter.EventuallySubset.of_subset (Set.sdiff_subset : S₂ \ S₁ ⊆ S₂))
+     linarith
+   -- Step C: iterated-integral bound over S₁ (constrained first coordinate)
+   have hrestrict1 : (volume : Measure (ℝ × ℝ)).restrict S₁
+diff --git a/Zeta23/PrimeSideA/EndsNu.lean b/Zeta23/PrimeSideA/EndsNu.lean
+index 592d4fb..afc7566 100644
+--- a/Zeta23/PrimeSideA/EndsNu.lean
++++ b/Zeta23/PrimeSideA/EndsNu.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -451,8 +452,9 @@ lemma integral_Mtot_eq (hF : LocalHypsCoreW cϱ p F) (hT : 0 < p.T) :
+       integral_indicator measurableSet_Ioc, integral_indicator measurableSet_Ioi]
+   · unfold Mtot
+     have hΔ' : Δ ≤ 0 := not_lt.mp hΔ
+-    rw [indicator_of_notMem (fun h : Δ ∈ Ioc 0 (2 * p.T) => not_lt.mpr hΔ' h.1),
+-      indicator_of_notMem (fun h : Δ ∈ Ioi (2 * p.T) => not_lt.mpr hΔ' (lt_trans (by linarith) h)),
++    rw [indicator_of_notMem (fun h : Δ ∈ Ioc 0 (2 * p.T) => not_lt.mpr hΔ' (Set.mem_Ioc.mp h).1),
++      indicator_of_notMem (fun h : Δ ∈ Ioi (2 * p.T) => not_lt.mpr hΔ'
++        (lt_trans (show (0 : ℝ) < 2 * p.T by linarith) (Set.mem_Ioi.mp h))),
+       add_zero]
+ 
+ /-- near integral (§5.3): ∫_0^{2T} Mnear ≤ B[Ψ' + (L/2π)(Ψ' + (c/w) log 2T)],  Ψ' = ∫_0^∞ ψ. -/
+@@ -576,7 +578,7 @@ theorem integrableOn_sigma_mul_abs_nuX (hνc : Continuous ν) (hF : LocalHypsCor
+   have hT0 : 0 < p.T := by linarith
+   have hmeas : AEStronglyMeasurable (fun τ : ℝ =>
+       (∑ k ∈ Finset.range p.d, psiA cϱ p (τ - p.tau k)) * |ν τ|) volume := by
+-    apply AEStronglyMeasurable.mul
++    apply AEStronglyMeasurable.fun_mul
+     · apply Finset.aestronglyMeasurable_fun_sum
+       intro k _
+       exact (psiA_shift_integrable hF (p.tau k)).aestronglyMeasurable
+diff --git a/Zeta23/RvM/Backlund.lean b/Zeta23/RvM/Backlund.lean
+index 824f9aa..0e3d280 100644
+--- a/Zeta23/RvM/Backlund.lean
++++ b/Zeta23/RvM/Backlund.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -372,7 +373,9 @@ lemma hasDerivAt_log_riemannZeta_two (t : ℝ) :
+     hζ.comp t hγ
+   have hlog : HasDerivAt Complex.log (riemannZeta (2 + t * I))⁻¹ (riemannZeta (2 + t * I)) :=
+     Complex.hasDerivAt_log (Or.inl (re_riemannZeta_two_pos t))
+-  have h := hlog.comp t hcomp
++  have h : HasDerivAt (fun t : ℝ => Complex.log (riemannZeta (2 + t * I)))
++      ((riemannZeta (2 + t * I))⁻¹ * (deriv riemannZeta (2 + t * I) * I)) t :=
++    HasDerivAt.comp (h₂ := Complex.log) (h := fun t : ℝ => riemannZeta (2 + t * I)) t hlog hcomp
+   have e : (riemannZeta (2 + t * I))⁻¹ * (deriv riemannZeta (2 + t * I) * I)
+       = logDeriv riemannZeta (2 + t * I) * I := by
+     rw [logDeriv_apply]; ring
+diff --git a/Zeta23/RvM/Fold.lean b/Zeta23/RvM/Fold.lean
+index 5ffac60..5a37ea5 100644
+--- a/Zeta23/RvM/Fold.lean
++++ b/Zeta23/RvM/Fold.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -103,7 +104,7 @@ lemma continuousAt_logDeriv_completedZeta {s : ℂ} (him : 1 ≤ s.im) (hgood :
+   have hΛ := analyticAt_completedRiemannZeta hs0 hs1
+   have hne : completedRiemannZeta s ≠ 0 := fun h =>
+     hgood s (completedRiemannZeta_eq_zero_iff.mp h) rfl
+-  exact hΛ.deriv.continuousAt.div hΛ.continuousAt hne
++  exact hΛ.deriv.continuousAt.div₀ hΛ.continuousAt hne
+ 
+ /-- Horizontal fold at a good height T ≥ 1:  ∫_{−1}^{2} F(σ+iT)dσ = 2i·Im ∫_{1/2}^{2} F(σ+iT)dσ. -/
+ lemma horizontal_fold {T : ℝ} (hT : 1 ≤ T) (hgood : GoodHeight T) :
+diff --git a/Zeta23/RvM/GammaSide.lean b/Zeta23/RvM/GammaSide.lean
+index de2771c..b8b0bc5 100644
+--- a/Zeta23/RvM/GammaSide.lean
++++ b/Zeta23/RvM/GammaSide.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -80,7 +81,7 @@ theorem logDeriv_Gammaℝ {s : ℂ} (hs : 0 < s.re) :
+     DifferentiableAt.const_cpow (by fun_prop) (Or.inl hπ)
+   have hdg : DifferentiableAt ℂ (fun s : ℂ => Complex.Gamma (s / 2)) s :=
+     (Gamma_half_differentiableAt hs).comp s (by fun_prop)
+-  rw [e, logDeriv_mul (f := fun s : ℂ => (Real.pi : ℂ) ^ (-s / 2)) (g := fun s : ℂ => Complex.Gamma (s / 2)) s hf hg hdf hdg]
++  rw [e, logDeriv_fun_mul (f := fun s : ℂ => (Real.pi : ℂ) ^ (-s / 2)) (g := fun s : ℂ => Complex.Gamma (s / 2)) s hf hg hdf hdg]
+   -- first factor
+   have h1 : logDeriv (fun s : ℂ => (Real.pi : ℂ) ^ (-s / 2)) s = -(Real.log Real.pi : ℂ) / 2 := by
+     have hder : HasDerivAt (fun s : ℂ => (Real.pi : ℂ) ^ (-s / 2))
+diff --git a/Zeta23/Taper/Norms.lean b/Zeta23/Taper/Norms.lean
+index bacc3dc..965542a 100644
+--- a/Zeta23/Taper/Norms.lean
++++ b/Zeta23/Taper/Norms.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -47,9 +48,9 @@ private lemma rho_differentiable (hϱ : TaperProfile ϱ) : Differentiable ℝ ϱ
+ private lemma deriv_phi_pos (hϱ : TaperProfile ϱ) (_hw : 0 < w) {u : ℝ} (hu : 0 < u) :
+     deriv (phi ϱ L w) u = -(deriv ϱ ((L / 2 - u) / w) / w) := by
+   have hev : phi ϱ L w =ᶠ[nhds u] (fun v => ϱ ((L / 2 - v) / w)) := by
+-    filter_upwards [isOpen_Ioi.mem_nhds hu] with v hv
++    filter_upwards [isOpen_Ioi.mem_nhds (Set.mem_Ioi.mpr hu)] with v hv
+     unfold phi
+-    rw [abs_of_pos hv]
++    rw [abs_of_pos (Set.mem_Ioi.mp hv)]
+   rw [hev.deriv_eq]
+   have hg : HasDerivAt (fun v : ℝ => (L / 2 - v) / w) (-1 / w) u := by
+     have h1 : HasDerivAt (fun v : ℝ => L / 2 - v) (-1) u := (hasDerivAt_id u).const_sub (L / 2)
+@@ -175,8 +176,8 @@ private lemma derivRho_zero_left (hϱ : TaperProfile ϱ) {x : ℝ} (hx : x < 0)
+ /-- deriv ϱ vanishes right of 1 (ϱ is locally 1 there). -/
+ private lemma derivRho_zero_right (hϱ : TaperProfile ϱ) {x : ℝ} (hx : 1 < x) : deriv ϱ x = 0 := by
+   have hev : ϱ =ᶠ[nhds x] (fun _ => (1 : ℝ)) := by
+-    filter_upwards [isOpen_Ioi.mem_nhds hx] with v hv
+-    exact hϱ.eq_one v (le_of_lt hv)
++    filter_upwards [isOpen_Ioi.mem_nhds (Set.mem_Ioi.mpr hx)] with v hv
++    exact hϱ.eq_one v (le_of_lt (Set.mem_Ioi.mp hv))
+   rw [hev.deriv_eq]
+   simp
+ 
+@@ -191,8 +192,8 @@ private lemma derivRho2_zero_left (hϱ : TaperProfile ϱ) {x : ℝ} (hx : x < 0)
+ private lemma derivRho2_zero_right (hϱ : TaperProfile ϱ) {x : ℝ} (hx : 1 < x) :
+     deriv (deriv ϱ) x = 0 := by
+   have hev : deriv ϱ =ᶠ[nhds x] (fun _ => (0 : ℝ)) := by
+-    filter_upwards [isOpen_Ioi.mem_nhds hx] with v hv
+-    exact derivRho_zero_right hϱ hv
++    filter_upwards [isOpen_Ioi.mem_nhds (Set.mem_Ioi.mpr hx)] with v hv
++    exact derivRho_zero_right hϱ (Set.mem_Ioi.mp hv)
+   rw [hev.deriv_eq]
+   simp
+ 
+@@ -258,8 +259,8 @@ theorem abs_deriv_phi_le (hϱ : TaperProfile ϱ) (hw : 0 < w) (_hwL : 2 * w ≤
+ private lemma deriv2_phi_pos (hϱ : TaperProfile ϱ) (hw : 0 < w) {u : ℝ} (hu : 0 < u) :
+     deriv (deriv (phi ϱ L w)) u = deriv (deriv ϱ) ((L / 2 - u) / w) / w ^ 2 := by
+   have hev : deriv (phi ϱ L w) =ᶠ[nhds u] (fun v => -(deriv ϱ ((L / 2 - v) / w) / w)) := by
+-    filter_upwards [isOpen_Ioi.mem_nhds hu] with v hv
+-    exact deriv_phi_pos hϱ hw hv
++    filter_upwards [isOpen_Ioi.mem_nhds (Set.mem_Ioi.mpr hu)] with v hv
++    exact deriv_phi_pos hϱ hw (Set.mem_Ioi.mp hv)
+   rw [hev.deriv_eq]
+   have hg : HasDerivAt (fun v : ℝ => (L / 2 - v) / w) (-1 / w) u := by
+     have h1 : HasDerivAt (fun v : ℝ => L / 2 - v) (-1) u := (hasDerivAt_id u).const_sub (L / 2)
+diff --git a/Zeta23/ThmD/Functional.lean b/Zeta23/ThmD/Functional.lean
+index 41cc13a..0cfa606 100644
+--- a/Zeta23/ThmD/Functional.lean
++++ b/Zeta23/ThmD/Functional.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -221,7 +222,7 @@ theorem cStar_continuousOn : ContinuousOn cStar (Set.Icc 0 1) := by
+   have hnum : Continuous fun lam : ℝ => Real.sqrt 2 * Real.sin (theta lam) := by unfold theta; fun_prop
+   have hden : Continuous fun lam : ℝ => Real.cos (theta lam) + theta lam * Real.sin (theta lam) := by
+     unfold theta; fun_prop
+-  refine (hnum.continuousOn.div hden.continuousOn fun lam hlam => ?_).congr fun lam _ => rfl
++  refine (hnum.continuousOn.div₀ hden.continuousOn fun lam hlam => ?_).congr fun lam _ => rfl
+   have := cStar_denom_ge hlam.1 hlam.2
+   linarith
+ 
+diff --git a/Zeta23/ThmD/PP.lean b/Zeta23/ThmD/PP.lean
+index a6e31fd..73c57e9 100644
+--- a/Zeta23/ThmD/PP.lean
++++ b/Zeta23/ThmD/PP.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -68,7 +69,7 @@ theorem abel_sum_close {c : ℕ → ℝ} {C₀ : ℝ} (hc0 : c 0 = 0) (hc1 : c 1
+     apply MeasureTheory.IntegrableOn.congr_fun _ (fun t ht => (hderiv_eq ht).symm)
+       measurableSet_Icc
+     apply ContinuousOn.integrableOn_compact isCompact_Icc
+-    apply ContinuousOn.div
++    apply ContinuousOn.div₀
+     · exact (hg'c.comp_continuousOn (Real.continuousOn_log.mono (by
+         intro t ht
+         simp only [Set.mem_compl_iff, Set.mem_singleton_iff]
+@@ -158,14 +159,14 @@ theorem abel_sum_close {c : ℕ → ℝ} {C₀ : ℝ} (hc0 : c 0 = 0) (hc1 : c 1
+       refine MeasureTheory.IntegrableOn.mono_set ?_ (Set.Ioc_subset_Icc_self)
+       apply ContinuousOn.integrableOn_compact isCompact_Icc
+       apply ContinuousOn.add
+-      · apply ContinuousOn.div (hlogcont.const_smul (2 * |C₀|) |>.congr ?_) continuousOn_id ?_
++      · apply ContinuousOn.div₀ (hlogcont.const_smul (2 * |C₀|) |>.congr ?_) continuousOn_id ?_
+         · intro t ht
+           simp [smul_eq_mul]
+         · intro t ht h0
+           simp only [id_eq] at h0
+           rw [h0] at ht
+           linarith [ht.1]
+-      · apply ContinuousOn.div continuousOn_const continuousOn_id ?_
++      · apply ContinuousOn.div₀ continuousOn_const continuousOn_id ?_
+         intro t ht h0
+         simp only [id_eq] at h0
+         rw [h0] at ht
+@@ -226,13 +227,13 @@ theorem abel_sum_close {c : ℕ → ℝ} {C₀ : ℝ} (hc0 : c 0 = 0) (hc1 : c 1
+       · apply ContinuousOn.intervalIntegrable
+         rw [Set.uIcc_of_le hX1.le]
+         apply ContinuousOn.add
+-        · apply ContinuousOn.div ?_ continuousOn_id ?_
++        · apply ContinuousOn.div₀ ?_ continuousOn_id ?_
+           · exact (hlogcont.const_smul (2 * |C₀|)).congr (fun t ht => by simp [smul_eq_mul])
+           · intro t ht h0
+             simp only [id_eq] at h0
+             rw [h0] at ht
+             linarith [ht.1]
+-        · apply ContinuousOn.div continuousOn_const continuousOn_id ?_
++        · apply ContinuousOn.div₀ continuousOn_const continuousOn_id ?_
+           intro t ht h0
+           simp only [id_eq] at h0
+           rw [h0] at ht
+@@ -269,7 +270,7 @@ theorem abel_sum_close {c : ℕ → ℝ} {C₀ : ℝ} (hc0 : c 0 = 0) (hc1 : c 1
+           rw [h0] at ht
+           exact lt_irrefl 0 (Set.mem_setOf_eq ▸ ht)
+         apply ContinuousOn.mul
+-        · apply ContinuousOn.div (hg'c.comp_continuousOn hlogc) continuousOn_id
++        · apply ContinuousOn.div₀ (hg'c.comp_continuousOn hlogc) continuousOn_id
+           intro t ht h0
+           simp only [id_eq] at h0
+           rw [h0] at ht
+diff --git a/Zeta23/ThmE/AssemblyQ.lean b/Zeta23/ThmE/AssemblyQ.lean
+index 97133fc..0e9d0f5 100644
+--- a/Zeta23/ThmE/AssemblyQ.lean
++++ b/Zeta23/ThmE/AssemblyQ.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -220,7 +221,9 @@ lemma GpChi_isHermitian (T : ℝ) : (GpChi P κ q c T).IsHermitian := by
+   apply Matrix.IsHermitian.ext
+   intro k l
+   simp only [GpChi, Complex.star_def, Complex.conj_ofReal, Complex.ofReal_inj, GentryChi]
+-  congr 1; ext τ; ring
++  refine MeasureTheory.integral_congr_ae (Filter.Eventually.of_forall fun τ => ?_)
++  beta_reduce
++  ring
+ 
+ lemma rtrace_tilde_GpChi (T : ℝ) :
+     RHLinalg.rtrace (P.tilde T (GpChi P κ q c T)) = trGtildeChi P κ q c T := by
+diff --git a/Zeta23/ThmE/CountByIntegralChi.lean b/Zeta23/ThmE/CountByIntegralChi.lean
+index 924cc5c..541e0a2 100644
+--- a/Zeta23/ThmE/CountByIntegralChi.lean
++++ b/Zeta23/ThmE/CountByIntegralChi.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -62,7 +63,7 @@ lemma completedLSym_eq_zero_iff' (s : ℂ) : completedLSym χ s = 0 ↔ complete
+ lemma logDeriv_completedLSym (hχ1 : χ ≠ 1) {s : ℂ} (hΛ : completedLFunction χ s ≠ 0) :
+     logDeriv (completedLSym χ) s = Real.log q / 2 + logDeriv (completedLFunction χ) s := by
+   unfold completedLSym
+-  rw [logDeriv_mul (f := fun s : ℂ => (q : ℂ) ^ (s / 2)) (g := completedLFunction χ) s
++  rw [logDeriv_fun_mul (f := fun s : ℂ => (q : ℂ) ^ (s / 2)) (g := completedLFunction χ) s
+     (qpow_ne_zero s) hΛ (differentiable_qpow s) (differentiable_completedLFunction hχ1 s), logDeriv_qpow]
+ 
+ /-- **Functional equation for Λ_sym**: Λ_sym(1−w,χ) = W(χ)·Λ_sym(w,χ⁻¹). -/
+@@ -165,7 +166,7 @@ lemma logDeriv_completedLSym_split (hq : 1 < q) (hχ1 : χ ≠ 1) {s : ℂ} (hre
+   have e1 : logDeriv (completedLSym χ) s
+       = logDeriv (fun z => ((q : ℂ) ^ (z / 2) * gammaFactor χ z) * χ.LFunction z) s := by
+     simp only [logDeriv_apply, hev.deriv_eq, hev.eq_of_nhds]
+-  rw [e1, logDeriv_mul (f := fun z => (q : ℂ) ^ (z / 2) * gammaFactor χ z) (g := χ.LFunction) s
++  rw [e1, logDeriv_fun_mul (f := fun z => (q : ℂ) ^ (z / 2) * gammaFactor χ z) (g := χ.LFunction) s
+     hAne hL hA ((differentiable_LFunction hχ1) s), add_comm]
+ 
+ /-! ## The count -/
+diff --git a/Zeta23/ThmE/FoldChi.lean b/Zeta23/ThmE/FoldChi.lean
+index 593eaa2..9146537 100644
+--- a/Zeta23/ThmE/FoldChi.lean
++++ b/Zeta23/ThmE/FoldChi.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -147,7 +148,7 @@ lemma continuousAt_logDeriv_completedLSym (hq : 1 < q) (hprim : χ.IsPrimitive)
+   have hΛ : AnalyticAt ℂ (completedLSym χ) s := (differentiable_completedLSym hχ1).analyticAt s
+   have hne : completedLSym χ s ≠ 0 := fun h =>
+     hgood s ((completedLSym_eq_zero_iff hq hprim).mp h) rfl
+-  exact hΛ.deriv.continuousAt.div hΛ.continuousAt hne
++  exact hΛ.deriv.continuousAt.div₀ hΛ.continuousAt hne
+ 
+ /-! ## The fold -/
+ 
+diff --git a/Zeta23/ThmE/FullLineChiFold.lean b/Zeta23/ThmE/FullLineChiFold.lean
+index 0091aeb..3a83b5f 100644
+--- a/Zeta23/ThmE/FullLineChiFold.lean
++++ b/Zeta23/ThmE/FullLineChiFold.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -50,7 +51,7 @@ lemma continuous_logDeriv_completedLSym_line (hq : 1 < q) (hprim : χ.IsPrimitiv
+     have : ((c:ℂ) + t * I).re < 1 := hz.2.2
+     simp at this; linarith
+   have h : ContinuousAt (logDeriv (completedLSym χ)) ((c:ℂ) + t * I) :=
+-    hΛ.deriv.continuousAt.div hΛ.continuousAt hne
++    hΛ.deriv.continuousAt.div₀ hΛ.continuousAt hne
+   exact ContinuousAt.comp (f := fun t : ℝ => (c : ℂ) + t * I) h (by fun_prop)
+ 
+ /-- **(V) verticals fold for χ.** -/
+diff --git a/Zeta23/ThmE/FullLineChiProof.lean b/Zeta23/ThmE/FullLineChiProof.lean
+index 9416a67..0d18339 100644
+--- a/Zeta23/ThmE/FullLineChiProof.lean
++++ b/Zeta23/ThmE/FullLineChiProof.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -343,7 +344,7 @@ theorem continuous_logDeriv_L_line (hχ1 : χ ≠ 1) {c : ℝ} (hc1 : 1 < c) :
+   have han : AnalyticAt ℂ χ.LFunction ((c : ℂ) + t * I) :=
+     (DirichletCharacter.differentiable_LFunction hχ1).analyticAt _
+   have : ContinuousAt (fun s => deriv χ.LFunction s / χ.LFunction s) ((c : ℂ) + t * I) :=
+-    han.deriv.continuousAt.div han.continuousAt hL
++    han.deriv.continuousAt.div₀ han.continuousAt hL
+   show ContinuousAt ((fun s => deriv χ.LFunction s / χ.LFunction s) ∘ (fun t : ℝ => (c : ℂ) + t * I)) t
+   exact ContinuousAt.comp this hline.continuousAt
+ 
+diff --git a/Zeta23/ThmE/GammaSideChi.lean b/Zeta23/ThmE/GammaSideChi.lean
+index 07b64e0..7d1f294 100644
+--- a/Zeta23/ThmE/GammaSideChi.lean
++++ b/Zeta23/ThmE/GammaSideChi.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -96,7 +97,7 @@ theorem logDeriv_archChi {s : ℂ} (hs : 0 < s.re) :
+     have hcomp : DifferentiableAt ℂ (Complex.Gammaℝ ∘ fun z : ℂ => z + (κ:ℂ)) s :=
+       DifferentiableAt.comp s hG haff
+     exact hcomp
+-  rw [e, logDeriv_mul (f := fun s : ℂ => (q : ℂ) ^ (s / 2))
++  rw [e, logDeriv_fun_mul (f := fun s : ℂ => (q : ℂ) ^ (s / 2))
+     (g := fun s : ℂ => Complex.Gammaℝ (s + κ)) s hf hg hdf hdg]
+   have h1 : logDeriv (fun s : ℂ => (q : ℂ) ^ (s / 2)) s = (Real.log q : ℂ) / 2 := by
+     have hder : HasDerivAt (fun s : ℂ => (q : ℂ) ^ (s / 2))
+diff --git a/Zeta23/ThmE/IntMuChi.lean b/Zeta23/ThmE/IntMuChi.lean
+index 8b2456f..7f9c296 100644
+--- a/Zeta23/ThmE/IntMuChi.lean
++++ b/Zeta23/ThmE/IntMuChi.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -52,7 +53,7 @@ theorem int_g_explicit (hcont : Continuous g) {C : ℝ}
+     refine ContinuousOn.mul continuousOn_const ?_
+     intro τ hτ
+     have hτ0 : (0 : ℝ) < τ := lt_of_lt_of_le hT0 hτ.1
+-    exact ((Real.continuousAt_log (by positivity)).comp
++    exact ((Real.continuousAt_log (by (try simp only [id_eq]); (try beta_reduce); positivity)).comp
+       (continuousAt_id.div_const _)).continuousWithinAt
+   have hsplit : (∫ τ in T..(2 * T), g τ)
+       = (∫ τ in T..(2 * T), (1 / (2 * Real.pi)) * Real.log (τ / (2 * Real.pi)))
+@@ -80,7 +81,7 @@ theorem int_g_explicit (hcont : Continuous g) {C : ℝ}
+     rw [Set.uIcc_of_le (by linarith)]
+     intro τ hτ
+     have hτ0 : (0 : ℝ) < τ := lt_of_lt_of_le hT0 hτ.1
+-    exact (continuousAt_const.div (continuousAt_pow _ _) (by positivity)).continuousWithinAt
++    exact (continuousAt_const.div₀ (continuousAt_pow _ _) (by (try beta_reduce); positivity)).continuousWithinAt
+   have hCint : ∫ τ in T..(2 * T), C / τ ^ 2 = C / (2 * T) := by
+     have hftc2 : ∀ τ ∈ Set.uIcc T (2 * T),
+         HasDerivAt (fun x : ℝ => -C / x) (C / τ ^ 2) τ := by
+@@ -235,7 +236,7 @@ theorem int_g_sq_explicit (hcont : Continuous g) {C : ℝ}
+     rw [Set.uIcc_of_le (by linarith)]
+     intro τ hτ
+     have hτ0 : (0 : ℝ) < τ := lt_of_lt_of_le hT0 hτ.1
+-    exact ((continuousAt_const.mul ((Real.continuousAt_log (by positivity)).comp
++    exact ((continuousAt_const.mul ((Real.continuousAt_log (by (try simp only [id_eq]); (try beta_reduce); positivity)).comp
+       (continuousAt_id.div_const _))).pow 2).continuousWithinAt
+   have hCtau2 : IntervalIntegrable
+       (fun τ : ℝ => C / τ ^ 2 * (2 * ((L + m) / (2 * Real.pi)) + C)) volume T (2 * T) := by
+@@ -243,8 +244,8 @@ theorem int_g_sq_explicit (hcont : Continuous g) {C : ℝ}
+     rw [Set.uIcc_of_le (by linarith)]
+     intro τ hτ
+     have hτ0 : (0 : ℝ) < τ := lt_of_lt_of_le hT0 hτ.1
+-    exact ((continuousAt_const.div (continuousAt_pow _ _) (by positivity)).mul
+-      continuousAt_const).continuousWithinAt
++    apply ContinuousAt.continuousWithinAt
++    fun_prop (disch := positivity)
+   have hmain2 : ∫ τ in T..(2 * T), ((1 / (2 * Real.pi)) * Real.log (τ / (2 * Real.pi))) ^ 2
+       = (1 / (4 * Real.pi ^ 2)) * (T * (ell1 T ^ 2 + 1 - 2 * m ^ 2)) := by
+     rw [show (fun τ : ℝ => ((1 / (2 * Real.pi)) * Real.log (τ / (2 * Real.pi))) ^ 2)
+@@ -280,8 +281,8 @@ theorem int_g_sq_explicit (hcont : Continuous g) {C : ℝ}
+       rw [Set.uIcc_of_le (by linarith)]
+       intro τ hτ
+       have hτ0 : (0 : ℝ) < τ := lt_of_lt_of_le hT0 hτ.1
+-      exact (continuousAt_const.div (continuousAt_pow _ _)
+-        (by positivity)).continuousWithinAt
++      exact (continuousAt_const.div₀ (continuousAt_pow _ _)
++        (by (try beta_reduce); positivity)).continuousWithinAt
+     rw [integral_eq_sub_of_hasDerivAt hftc2 hCtau]
+     field_simp
+     ring
+diff --git a/Zeta23/ThmE/PrimeSideChi.lean b/Zeta23/ThmE/PrimeSideChi.lean
+index bdfbbe5..ba44291 100644
+--- a/Zeta23/ThmE/PrimeSideChi.lean
++++ b/Zeta23/ThmE/PrimeSideChi.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -713,8 +714,8 @@ lemma GentryChiA_diag_eq (hΓq : GammaFactsChi κ q) (hq : 1 ≤ q) (hF : LocalH
+   have htrans : (∫ τ, F.phiHat (τ - p.tau k) * F.phiHat (τ - p.tau k) * nuXc κ q c p.X τ)
+       = ∫ r, F.phiHat r ^ 2 * nuXc κ q c p.X (p.tau k + r) := by
+     rw [← MeasureTheory.integral_add_right_eq_self _ (p.tau k)]
+-    congr 1
+-    funext r
++    refine MeasureTheory.integral_congr_ae (Filter.Eventually.of_forall fun r => ?_)
++    beta_reduce
+     simp only [add_sub_cancel_right]
+     ring_nf
+   rw [htrans]
+diff --git a/Zeta23/ThmE/SeamL.lean b/Zeta23/ThmE/SeamL.lean
+index a3ea63e..b5e457c 100644
+--- a/Zeta23/ThmE/SeamL.lean
++++ b/Zeta23/ThmE/SeamL.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -71,8 +72,7 @@ private lemma LFunction_conj_of_one_lt_re {s : ℂ} (hs : 1 < s.re) :
+   calc (starRingEnd ℂ) (∑' n, LSeries.term (fun x : ℕ => (χ⁻¹) (x : ZMod q)) s n)
+       = ∑' n, star (LSeries.term (fun x : ℕ => (χ⁻¹) (x : ZMod q)) s n) := tsum_star
+     _ = ∑' n, LSeries.term (fun x : ℕ => χ (x : ZMod q)) ((starRingEnd ℂ) s) n := by
+-        congr 1
+-        funext n
++        refine tsum_congr fun n => ?_
+         rcases Nat.eq_zero_or_pos n with rfl | hn
+         · simp [LSeries.term]
+         · have harg : ((n : ℂ)).arg ≠ Real.pi := by
+diff --git a/Zeta23/ThmE/VerticalLineChi.lean b/Zeta23/ThmE/VerticalLineChi.lean
+index 59b0262..f39aa70 100644
+--- a/Zeta23/ThmE/VerticalLineChi.lean
++++ b/Zeta23/ThmE/VerticalLineChi.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -157,7 +158,7 @@ theorem line_integral_swap_chi (_hχ1 : χ ≠ 1) {k : ℝ → ℂ} (hk : ContDi
+     rcases eq_or_ne n 0 with rfl | hn
+     · simpa [LSeries.term_zero] using continuous_const
+     · simp only [LSeries.term_of_ne_zero hn]
+-      refine continuous_const.div ?_ (fun t => ?_)
++      refine continuous_const.div₀ ?_ (fun t => ?_)
+       · refine Continuous.const_cpow (by fun_prop) (Or.inl ?_)
+         exact_mod_cast hn
+       · exact cpow_ne_zero_iff.mpr (Or.inl (by exact_mod_cast hn))
+diff --git a/Zeta23/WeilEF/Effective.lean b/Zeta23/WeilEF/Effective.lean
+index 401f131..d82a45b 100644
+--- a/Zeta23/WeilEF/Effective.lean
++++ b/Zeta23/WeilEF/Effective.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -837,9 +838,9 @@ theorem zeta_local_count_box (t : ℝ) (hc : |t + 1/2| < 6) :
+     have hρ1 : ρ ≠ 1 := fun h => by rw [h] at hre1; norm_num at hre1
+     have hcongr : analyticOrderNatAt xi ρ = analyticOrderNatAt completedRiemannZeta ρ := by
+       have hopen : IsOpen {s : ℂ | s ≠ 0 ∧ s ≠ 1} := by
+-        refine IsOpen.inter ?_ ?_
+-        · exact isOpen_ne
+-        · exact isOpen_ne
++        have h0 : IsOpen {s : ℂ | s ≠ 0} := isOpen_ne
++        have h1 : IsOpen {s : ℂ | s ≠ 1} := isOpen_ne
++        exact h0.inter h1
+       have hmem : ρ ∈ {s : ℂ | s ≠ 0 ∧ s ≠ 1} := ⟨hρ0, hρ1⟩
+       have hev : xi =ᶠ[nhds ρ] (fun s => s * (s - 1) / 2) * completedRiemannZeta := by
+         refine Filter.eventually_of_mem (hopen.mem_nhds hmem) (fun s hs => ?_)
+diff --git a/Zeta23/WeilEF/FullLine.lean b/Zeta23/WeilEF/FullLine.lean
+index a2ae92d..a8210d9 100644
+--- a/Zeta23/WeilEF/FullLine.lean
++++ b/Zeta23/WeilEF/FullLine.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -406,8 +407,7 @@ theorem verticals_eq (hk : ContDiff ℝ 2 k) (hkc : HasCompactSupport k) {c : 
+     rw [← h]
+   dsimp only [VIntegral]
+   rw [hfold, ← smul_sub, sub_neg_eq_add, ← intervalIntegral.integral_add hI1 hI2]
+-  congr 1
+-  refine intervalIntegral.integral_congr fun t _ => ?_
++  refine congrArg (I • ·) (intervalIntegral.integral_congr fun t _ => ?_)
+   simp only [Fline]
+   ring
+ 
+diff --git a/Zeta23/WeilEF/GammaRBracket.lean b/Zeta23/WeilEF/GammaRBracket.lean
+index 48eba58..ae60f5e 100644
+--- a/Zeta23/WeilEF/GammaRBracket.lean
++++ b/Zeta23/WeilEF/GammaRBracket.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -79,7 +80,7 @@ theorem logDeriv_Gammaℝ {s : ℂ} (hs : 0 < s.re) :
+     linarith
+   have hhalf : DifferentiableAt ℂ (fun s : ℂ => s / 2) s := differentiableAt_id.div_const 2
+   have hdiff_G : DifferentiableAt ℂ (Complex.Gamma ∘ fun s : ℂ => s / 2) s := hΓdiff.comp s hhalf
+-  rw [hfun, logDeriv_mul s hpow_ne (by exact hGne) hdiff_pow hdiff_G,
++  rw [hfun, logDeriv_fun_mul s hpow_ne (by exact hGne) hdiff_pow hdiff_G,
+     logDeriv_comp (g := fun s : ℂ => s / 2) (x := s) hΓdiff hhalf, ← Complex.digamma_def]
+   -- the power factor's logDeriv
+   have h1 : logDeriv (fun s : ℂ => (Real.pi : ℂ) ^ (-s / 2)) s = Complex.log Real.pi * (-1 / 2) := by
+diff --git a/Zeta23/WeilEF/Landau.lean b/Zeta23/WeilEF/Landau.lean
+index 5b6d356..5ed321c 100644
+--- a/Zeta23/WeilEF/Landau.lean
++++ b/Zeta23/WeilEF/Landau.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -76,7 +77,7 @@ lemma f_eq_prod_mul_Cf {f : ℂ → ℂ} {r : ℝ} (hr1 : r < 1) (hfin : (SetOfZ
+ (Mathlib's `logDeriv_prod` + `logDeriv_fun_pow`). -/
+ lemma logDeriv_zero_prod {s : Finset ℂ} {m : ℂ → ℕ} {z : ℂ} (hz : ∀ ρ ∈ s, z ≠ ρ) :
+     logDeriv (fun w => ∏ ρ ∈ s, (w - ρ) ^ m ρ) z = ∑ ρ ∈ s, (m ρ : ℂ) / (z - ρ) := by
+-  rw [logDeriv_prod (f := fun ρ w => (w - ρ) ^ m ρ)
++  rw [logDeriv_fun_prod (f := fun ρ w => (w - ρ) ^ m ρ)
+     (fun ρ hρ => pow_ne_zero _ (sub_ne_zero.mpr (hz ρ hρ))) (fun ρ _ => by fun_prop)]
+   refine Finset.sum_congr rfl fun ρ _ => ?_
+   have hd : HasDerivAt (fun w : ℂ => w - ρ) 1 z := (hasDerivAt_id z).sub_const ρ
+@@ -162,7 +163,7 @@ lemma norm_logDeriv_Cf_le {f : ℂ → ℂ} {B : ℝ}
+         _ ≤ ‖w - ρ‖ := norm_sub_norm_le w ρ
+     have hprod_lb : ((2/25 : ℝ)) ^ K ≤ ‖∏ ρ ∈ hfinr34.toFinset, (w - ρ) ^ analyticOrderNatAt f ρ‖ := by
+       rw [norm_prod, hK, ← Finset.prod_pow_eq_pow_sum]
+-      refine Finset.prod_le_prod (fun ρ _ => by positivity) (fun ρ hρ => ?_)
++      refine Finset.prod_le_prod₀ (fun ρ _ => by positivity) (fun ρ hρ => ?_)
+       rw [norm_pow]
+       exact pow_le_pow_left₀ (by norm_num) (hdist ρ hρ) _
+     unfold Cf
+@@ -197,7 +198,7 @@ lemma norm_logDeriv_Cf_le {f : ℂ → ℂ} {B : ℝ}
+     rw [dif_pos hfinr34, dif_neg h0mem, norm_div, hf0, norm_one]
+     rw [le_div_iff₀]
+     · rw [one_mul, norm_prod]
+-      refine Finset.prod_le_one (fun ρ _ => by positivity) (fun ρ hρ => ?_)
++      refine Finset.prod_le_one₀ (fun ρ _ => by positivity) (fun ρ hρ => ?_)
+       have hρ' := hfinr34.mem_toFinset.mp hρ
+       rw [norm_pow]
+       refine pow_le_one₀ (norm_nonneg _) ?_
+diff --git a/Zeta23/WeilEF/Main.lean b/Zeta23/WeilEF/Main.lean
+index 75a3ef8..cd5500a 100644
+--- a/Zeta23/WeilEF/Main.lean
++++ b/Zeta23/WeilEF/Main.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -170,15 +171,12 @@ theorem EF_lit_zeta (hs : ZetaSeam) : Zeta23.EF.EF_lit (zetaZeros hs) := by
+   have hΓeval : (1 / (2 * Real.pi) : ℂ) * ∫ t : ℝ, (Hfn k (((5/4:ℝ):ℂ) + t * I)
+       + Hfn k (1 - (5/4:ℝ) - t * I)) * logDeriv Complex.Gammaℝ (((5/4:ℝ):ℂ) + t * I)
+       = (1 / (2 * Real.pi) : ℂ) * ∫ r : ℝ, paperFT k r * ((Zeta23.EF.gammaBracket r : ℝ) : ℂ) := by
+-    congr 1
+     rw [gamma_line_shift hk hkc h54a h54b]
+-    congr 1
+-    funext t
+-    rw [gammaR_bracket t]
+-    congr 2
+-    unfold Zeta23.EF.gammaBracket
+-    congr 3
+-    ring
++    refine congrArg ((1 / (2 * Real.pi) : ℂ) * ·) (integral_congr_ae (Filter.Eventually.of_forall fun t => ?_))
++    show paperFT k t * (logDeriv Complex.Gammaℝ (1/2 + t * I) + logDeriv Complex.Gammaℝ (1/2 - t * I))
++      = paperFT k t * ((Zeta23.EF.gammaBracket t : ℝ) : ℂ)
++    rw [gammaR_bracket t, Zeta23.EF.gammaBracket,
++      show (1/4 + (t:ℂ)/2 * I) = 1/4 + I * (t:ℂ)/2 by ring]
+   -- pole values
+   have hpole0 : Hfn k 0 = paperFT k (I / 2) := by
+     unfold Hfn
+diff --git a/Zeta23/WeilEF/VerticalLine.lean b/Zeta23/WeilEF/VerticalLine.lean
+index cfc4a8b..3294122 100644
+--- a/Zeta23/WeilEF/VerticalLine.lean
++++ b/Zeta23/WeilEF/VerticalLine.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -184,7 +185,7 @@ theorem line_integral_swap {k : ℝ → ℂ} (hk : ContDiff ℝ 2 k) (hkc : HasC
+     rcases eq_or_ne n 0 with rfl | hn
+     · simpa [LSeries.term_zero] using continuous_const
+     · simp only [LSeries.term_of_ne_zero hn]
+-      refine continuous_const.div ?_ (fun t => ?_)
++      refine continuous_const.div₀ ?_ (fun t => ?_)
+       · refine Continuous.const_cpow (by fun_prop) (Or.inl ?_)
+         exact_mod_cast hn
+       · exact cpow_ne_zero_iff.mpr (Or.inl (by exact_mod_cast hn))
+diff --git a/Zeta23/XiPrime/ExplicitFormula/DirichletLine.lean b/Zeta23/XiPrime/ExplicitFormula/DirichletLine.lean
+index 623d272..b9ac535 100644
+--- a/Zeta23/XiPrime/ExplicitFormula/DirichletLine.lean
++++ b/Zeta23/XiPrime/ExplicitFormula/DirichletLine.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -111,7 +112,7 @@ theorem continuous_LSeries_term_line (a : ℕ → ℂ) (c : ℝ) (n : ℕ) :
+   rcases eq_or_ne n 0 with rfl | hn
+   · simpa [LSeries.term_zero] using continuous_const
+   · simp only [LSeries.term_of_ne_zero hn]
+-    refine continuous_const.div ?_ (fun t => ?_)
++    refine continuous_const.div₀ ?_ (fun t => ?_)
+     · refine Continuous.const_cpow (by fun_prop) (Or.inl ?_)
+       exact_mod_cast hn
+     · exact cpow_ne_zero_iff.mpr (Or.inl (by exact_mod_cast hn))
+diff --git a/Zeta23/XiPrime/ExplicitFormula/TestWeight.lean b/Zeta23/XiPrime/ExplicitFormula/TestWeight.lean
+index 545614f..4bd59f0 100644
+--- a/Zeta23/XiPrime/ExplicitFormula/TestWeight.lean
++++ b/Zeta23/XiPrime/ExplicitFormula/TestWeight.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -87,7 +88,7 @@ theorem cauchyConv_pointwise (a b t : ℝ) :
+ theorem cauchyConv_integrable (a b : ℝ) :
+     Integrable (fun t : ℝ => 1 / ((1 + (t - a) ^ 2) * (1 + (t - b) ^ 2))) := by
+   refine (integrable_inv_one_add_sq_sub a).mono'
+-    (continuous_const.div (by fun_prop) fun t => by positivity).aestronglyMeasurable
++    (continuous_const.div₀ (by fun_prop) fun t => by positivity).aestronglyMeasurable
+     (Eventually.of_forall fun t => ?_)
+   have hp : 0 < 1 + (t - a) ^ 2 := by positivity
+   have hq : 1 ≤ 1 + (t - b) ^ 2 := by nlinarith [sq_nonneg (t - b)]
+@@ -942,7 +943,7 @@ theorem setIntegral_far_norm_Hfn_kfun_le (h : WindowAt P T C) {k l : ℤ}
+           K * (1 / ((1 + (t - P.tau T k) ^ 2) * (1 + (t - P.tau T l) ^ 2))) :=
+         setIntegral_mono_set hg.integrableOn
+           (Eventually.of_forall fun t => by simp only [Pi.zero_apply]; positivity)
+-          (HasSubset.Subset.eventuallyLE (by unfold Params.tauStar; exact hsub))
++          (Filter.EventuallySubset.of_subset (by unfold Params.tauStar; exact hsub))
+     _ = K * ∫ t in {t : ℝ | T / 4 ≤ |t - P.tau T k|},
+           1 / ((1 + (t - P.tau T k) ^ 2) * (1 + (t - P.tau T l) ^ 2)) := integral_const_mul _ _
+     _ ≤ K * (Real.pi / (T / 4) ^ 2) :=
+@@ -980,7 +981,7 @@ theorem setIntegral_far_norm_Hfn_kfun_neg_le (h : WindowAt P T C) {k l : ℤ}
+           K * (1 / ((1 + (t - -P.tau T k) ^ 2) * (1 + (t - -P.tau T l) ^ 2))) :=
+         setIntegral_mono_set hg.integrableOn
+           (Eventually.of_forall fun t => by simp only [Pi.zero_apply]; positivity)
+-          (HasSubset.Subset.eventuallyLE (by unfold Params.tauStar; exact hsub))
++          (Filter.EventuallySubset.of_subset (by unfold Params.tauStar; exact hsub))
+     _ = K * ∫ t in {t : ℝ | T / 4 ≤ |t - -P.tau T k|},
+           1 / ((1 + (t - -P.tau T k) ^ 2) * (1 + (t - -P.tau T l) ^ 2)) := integral_const_mul _ _
+     _ ≤ K * (Real.pi / (T / 4) ^ 2) :=
+diff --git a/Zeta23/XiPrime/ExplicitFormula/ZeroFree.lean b/Zeta23/XiPrime/ExplicitFormula/ZeroFree.lean
+index 9b48601..e100573 100644
+--- a/Zeta23/XiPrime/ExplicitFormula/ZeroFree.lean
++++ b/Zeta23/XiPrime/ExplicitFormula/ZeroFree.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -75,7 +76,7 @@ theorem isBigO_mul_logDeriv_near_zero {f g : ℂ → ℂ} {ρ : ℂ} (hf : Analy
+     have hld : logDeriv f s = (analyticOrderNatAt f ρ : ℂ) / (s - ρ) + logDeriv h s := by
+       have e1 : logDeriv f s = logDeriv (fun s => (s - ρ) ^ analyticOrderNatAt f ρ * h s) s := by
+         simp only [logDeriv_apply, hfs.deriv_eq, hfs.self_of_nhds, smul_eq_mul]
+-      rw [e1, logDeriv_mul (f := fun s : ℂ => (s - ρ) ^ analyticOrderNatAt f ρ) (g := h) s
++      rw [e1, logDeriv_fun_mul (f := fun s : ℂ => (s - ρ) ^ analyticOrderNatAt f ρ) (g := h) s
+         (pow_ne_zero _ hsρ) hhs (by fun_prop) hhas.differentiableAt]
+       have e2 : logDeriv (fun s : ℂ => (s - ρ) ^ analyticOrderNatAt f ρ) s
+           = (analyticOrderNatAt f ρ : ℂ) / (s - ρ) := by
+@@ -92,7 +93,7 @@ theorem isBigO_mul_logDeriv_near_zero {f g : ℂ → ℂ} {ρ : ℂ} (hf : Analy
+   have hcont : Tendsto (fun s => g s * logDeriv h s) (𝓝[≠] ρ) (𝓝 (g ρ * logDeriv h ρ)) := by
+     have : ContinuousAt (fun s => g s * logDeriv h s) ρ := by
+       show ContinuousAt (fun s => g s * (deriv h s / h s)) ρ
+-      exact hg.continuousAt.mul (hh.deriv.continuousAt.div hh.continuousAt hh0)
++      exact hg.continuousAt.mul (hh.deriv.continuousAt.div₀ hh.continuousAt hh0)
+     exact this.tendsto.mono_left nhdsWithin_le_nhds
+   have hO : (fun s => (analyticOrderNatAt f ρ : ℂ) * ((g s - g ρ) / (s - ρ))
+       + g s * logDeriv h s) =O[𝓝[≠] ρ] (1 : ℂ → ℂ) :=
+@@ -904,7 +905,7 @@ theorem square_identity {s : ℂ} (hxi : xi s ≠ 0) (hs : s.re ≠ 1 / 2) {R :
+       have hne : reflect q - q ≠ 0 := sub_ne_zero.mpr (Ne.symm hsr)
+       have hc : ContinuousAt (fun w => -(1 / (reflect q - w))) q := by
+         have h1 : ContinuousAt (fun w : ℂ => reflect q - w) q := by fun_prop
+-        exact (continuousAt_const.div h1 hne).neg
++        exact (continuousAt_const.div₀ h1 hne).neg
+       have hO : (fun w => -(1 / (reflect q - w))) =O[𝓝[≠] q] (1 : ℂ → ℂ) :=
+         (hc.tendsto.mono_left nhdsWithin_le_nhds).isBigO_one ℂ
+       refine hO.congr' ?_ EventuallyEq.rfl
+@@ -920,7 +921,7 @@ theorem square_identity {s : ℂ} (hxi : xi s ≠ 0) (hs : s.re ≠ 1 / 2) {R :
+       have hne : s - reflect s ≠ 0 := sub_ne_zero.mpr hsr
+       have hc : ContinuousAt (fun w => 1 / (s - w)) (reflect s) := by
+         have h1 : ContinuousAt (fun w : ℂ => s - w) (reflect s) := by fun_prop
+-        exact continuousAt_const.div h1 hne
++        exact continuousAt_const.div₀ h1 hne
+       have hO : (fun w => 1 / (s - w)) =O[𝓝[≠] (reflect s)] (1 : ℂ → ℂ) :=
+         (hc.tendsto.mono_left nhdsWithin_le_nhds).isBigO_one ℂ
+       refine hO.congr' ?_ EventuallyEq.rfl
+diff --git a/Zeta23/XiPrime/Hardy/EFContour/Analytic.lean b/Zeta23/XiPrime/Hardy/EFContour/Analytic.lean
+index 1c01199..d44ba50 100644
+--- a/Zeta23/XiPrime/Hardy/EFContour/Analytic.lean
++++ b/Zeta23/XiPrime/Hardy/EFContour/Analytic.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -161,7 +162,7 @@ theorem tendsto_mul_logDeriv_invGammaℝ_zero :
+   have hh0 : invGammaℝCof 0 ≠ 0 := by rw [invGammaℝCof_zero]; norm_num
+   have hcont : ContinuousAt (logDeriv invGammaℝCof) 0 := by
+     have ha := differentiable_invGammaℝCof.analyticAt 0
+-    exact ha.deriv.continuousAt.div ha.continuousAt hh0
++    exact ha.deriv.continuousAt.div₀ ha.continuousAt hh0
+   -- h ≠ 0 near 0
+   have hne : ∀ᶠ s in 𝓝 (0:ℂ), invGammaℝCof s ≠ 0 :=
+     differentiable_invGammaℝCof.continuous.continuousAt.eventually_ne hh0
+diff --git a/Zeta23/XiPrime/Hardy/EFContour/Poles.lean b/Zeta23/XiPrime/Hardy/EFContour/Poles.lean
+index edc5c50..37e8a8f 100644
+--- a/Zeta23/XiPrime/Hardy/EFContour/Poles.lean
++++ b/Zeta23/XiPrime/Hardy/EFContour/Poles.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -61,7 +62,7 @@ lemma tendsto_one_sub_nhdsWithin : Tendsto (fun s : ℂ => 1 - s) (𝓝[≠] 1)
+ lemma continuousAt_logDeriv {f : ℂ → ℂ} {s : ℂ} (hf : AnalyticAt ℂ f s) (h0 : f s ≠ 0) :
+     ContinuousAt (logDeriv f) s := by
+   have e : logDeriv f = fun z => deriv f z / f z := by funext z; rw [logDeriv_apply]
+-  rw [e]; exact hf.deriv.continuousAt.div hf.continuousAt h0
++  rw [e]; exact hf.deriv.continuousAt.div₀ hf.continuousAt h0
+ 
+ /-! ### §4. Pole limits -/
+ 
+diff --git a/Zeta23/XiPrime/Hardy/EFContour/Rectangle.lean b/Zeta23/XiPrime/Hardy/EFContour/Rectangle.lean
+index 96bd1bc..8cbd43f 100644
+--- a/Zeta23/XiPrime/Hardy/EFContour/Rectangle.lean
++++ b/Zeta23/XiPrime/Hardy/EFContour/Rectangle.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -344,7 +345,7 @@ lemma continuousOn_logDeriv_border {f : ℂ → ℂ} (hf : ∀ s ∈ RectangleBo
+     ContinuousOn (logDeriv f) (RectangleBorder (zc c R) (wc c R)) := by
+   intro s hs
+   have ha := hf s hs
+-  exact (ha.deriv.continuousAt.div ha.continuousAt (hne s hs)).continuousWithinAt
++  exact (ha.deriv.continuousAt.div₀ ha.continuousAt (hne s hs)).continuousWithinAt
+ 
+ omit hk hkc hc1 hc2 hR in
+ /-- linearity of the normalised rectangle integral in the test integrand (four-term form). -/
+diff --git a/Zeta23/XiPrime/PrimeSide/Abel.lean b/Zeta23/XiPrime/PrimeSide/Abel.lean
+index 78282e1..cdcde53 100644
+--- a/Zeta23/XiPrime/PrimeSide/Abel.lean
++++ b/Zeta23/XiPrime/PrimeSide/Abel.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -150,7 +151,7 @@ theorem abel_sum_density {c : ℕ → ℝ} (hc0 : c 0 = 0) {D : ℝ → ℝ} (hD
+           exact ht.ne'
+       have hgcont : ContinuousOn (fun t => (deriv g (Real.log t) / t) * M t) {t : ℝ | 0 < t} := by
+         apply ContinuousOn.mul
+-        · apply ContinuousOn.div (hg'c.comp_continuousOn hlogc) continuousOn_id
++        · apply ContinuousOn.div₀ (hg'c.comp_continuousOn hlogc) continuousOn_id
+           intro t ht; exact ne_of_gt ht
+         · exact continuousOn_const.mul (hIDcont.comp_continuousOn (hlogc.div_const _))
+       have := intervalIntegral.integral_comp_mul_deriv' (f := Real.exp) (f' := Real.exp)
+diff --git a/Zeta23/XiPrime/Window.lean b/Zeta23/XiPrime/Window.lean
+index 3352994..1089b05 100644
+--- a/Zeta23/XiPrime/Window.lean
++++ b/Zeta23/XiPrime/Window.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -319,7 +320,7 @@ theorem continuousOn_cWin (hD : Continuous D) (hD0 : ∀ x ∈ Icc (0:ℝ) 1, 0
+     (hv0 : ∀ s ∈ Icc (-(1:ℝ)/2) (1/2), 0 ≤ v s) (hb : 0 < ∫ s in (-(1:ℝ)/2)..(1/2), v s ^ 2) :
+     ContinuousOn (fun lam => cWin D lam v) (Icc 0 1) := by
+   unfold cWin
+-  refine ContinuousOn.div (by fun_prop) ?_ ?_
++  refine ContinuousOn.div₀ (by fun_prop) ?_ ?_
+   · exact (continuousOn_const.add (continuousOn_id.mul (continuous_jWin hD hv).continuousOn))
+   · intro lam hlam
+     exact ne_of_gt (cWin_denom_pos hb (jWin_nonneg hD0 hv0 hlam.1 hlam.2) hlam.1)
+@@ -329,7 +330,7 @@ theorem continuousOn_inv_cWin (hD : Continuous D) (hD0 : ∀ x ∈ Icc (0:ℝ) 1
+     (hv : Continuous v) (hv0 : ∀ s ∈ Icc (-(1:ℝ)/2) (1/2), 0 ≤ v s)
+     (ha : (∫ s in (-(1:ℝ)/2)..(1/2), v s) ≠ 0) (hb : 0 < ∫ s in (-(1:ℝ)/2)..(1/2), v s ^ 2) :
+     ContinuousOn (fun lam => 1 / cWin D lam v) (Ioc 0 1) := by
+-  refine ContinuousOn.div continuousOn_const
++  refine ContinuousOn.div₀ continuousOn_const
+     ((continuousOn_cWin hD hD0 hv hv0 hb).mono Ioc_subset_Icc_self) ?_
+   intro lam hlam
+   exact ne_of_gt (cWin_pos ha hb (jWin_nonneg hD0 hv0 hlam.1.le hlam.2) hlam.1)
+diff --git a/Zeta23/XiPrime/ZeroCount/ArgBound.lean b/Zeta23/XiPrime/ZeroCount/ArgBound.lean
+index d423497..220f5ad 100644
+--- a/Zeta23/XiPrime/ZeroCount/ArgBound.lean
++++ b/Zeta23/XiPrime/ZeroCount/ArgBound.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -117,7 +118,7 @@ theorem abs_im_integral_logDeriv_horizontal_le_pi {f : ℂ → ℂ} {T a b : ℝ
+ 
+ lemma continuousOn_inv_sub {a b T : ℝ} {ρ : ℂ} (hρ : ∀ σ ∈ uIcc a b, (σ : ℂ) + T * I ≠ ρ) :
+     ContinuousOn (fun σ : ℝ => ((σ : ℂ) + T * I - ρ)⁻¹) (uIcc a b) := by
+-  apply ContinuousOn.inv₀ (by fun_prop)
++  apply ContinuousOn.fun_inv₀ (by fun_prop)
+   intro σ hσ
+   exact sub_ne_zero.mpr (hρ σ hσ)
+ 
+diff --git a/Zeta23/ZetaReflect.lean b/Zeta23/ZetaReflect.lean
+index 5e279fc..6316689 100644
+--- a/Zeta23/ZetaReflect.lean
++++ b/Zeta23/ZetaReflect.lean
+@@ -1,3 +1,4 @@
++-- MODIFIED 2026-12-14 (Apache-2.0 section 4(b)): changed to build on Lean v4.37.0-rc1 / Mathlib 31ce06ea; see NOTICE.
+ /-
+ Copyright (c) 2026 Anthropic, PBC. All rights reserved.
+ Released under Apache 2.0 license as described in the file LICENSE.
+@@ -46,8 +47,7 @@ private lemma zeta_conj_of_one_lt_re {s : ℂ} (hs : 1 < s.re) :
+   calc conj (∑' (n : ℕ), (1 : ℂ) / (n : ℂ) ^ (conj s))
+       = ∑' (n : ℕ), star ((1 : ℂ) / (n : ℂ) ^ (conj s)) := hstar
+     _ = ∑' (n : ℕ), (1 : ℂ) / (n : ℂ) ^ s := by
+-        congr 1
+-        funext n
++        refine tsum_congr fun n => ?_
+         have harg : ((n : ℂ)).arg ≠ Real.pi := by
+           rw [Complex.natCast_arg]
+           exact Ne.symm Real.pi_ne_zero
+@@ -224,8 +224,10 @@ ord_{1−w} ζ = ord_w ζ. -/
+ theorem analyticOrderAt_zeta_one_sub {w : ℂ} (h0 : 0 < w.re) (h1 : w.re < 1) :
+     analyticOrderAt riemannZeta (1 - w) = analyticOrderAt riemannZeta w := by
+   have hopen : IsOpen {z : ℂ | 0 < z.re ∧ z.re < 1} :=
+-    (isOpen_lt continuous_const Complex.continuous_re).inter
+-      (isOpen_lt Complex.continuous_re continuous_const)
++    by
++      rw [Set.setOf_and]
++      exact (isOpen_lt continuous_const Complex.continuous_re).inter
++        (isOpen_lt Complex.continuous_re continuous_const)
+   have hev : (riemannZeta ∘ (fun z : ℂ => 1 - z)) =ᶠ[nhds w]
+       (Efac * riemannZeta) := by
+     filter_upwards [hopen.mem_nhds ⟨h0, h1⟩] with z hz
+diff --git a/lake-manifest.json b/lake-manifest.json
+index af9ef40..183cf29 100644
+--- a/lake-manifest.json
++++ b/lake-manifest.json
+@@ -1,116 +1,96 @@
+-{
+- "version": "1.2.0",
++{"version": "1.3.0",
+  "packagesDir": ".lake/packages",
+- "packages": [
+-  {
+-   "url": "https://github.com/leanprover-community/plausible",
++ "packages":
++ [{"url": "https://github.com/leanprover-community/mathlib4",
++   "type": "git",
++   "subDir": null,
++   "scope": "",
++   "rev": "31ce06eaadf4a200c0e1407c5f10953cf606b8f8",
++   "name": "mathlib",
++   "manifestFile": "lake-manifest.json",
++   "inputRev": "31ce06eaadf4a200c0e1407c5f10953cf606b8f8",
++   "inherited": false,
++   "configFile": "lakefile.lean"},
++  {"url": "https://github.com/leanprover-community/plausible",
+    "type": "git",
+    "subDir": null,
+    "scope": "leanprover-community",
+-   "rev": "123d15766ba49356c02ebad2a4462dfe12d79899",
++   "rev": "0d8633efc105d6b15b59a8103614ae0291ee8827",
+    "name": "plausible",
+    "manifestFile": "lake-manifest.json",
+    "inputRev": "main",
+    "inherited": true,
+-   "configFile": "lakefile.toml"
+-  },
+-  {
+-   "url": "https://github.com/leanprover-community/LeanSearchClient",
++   "configFile": "lakefile.toml"},
++  {"url": "https://github.com/leanprover-community/LeanSearchClient",
+    "type": "git",
+    "subDir": null,
+    "scope": "leanprover-community",
+-   "rev": "f5c090429dff3cf66cb65562526c9ea6e8edfbcb",
++   "rev": "146200e1ecbf7397e361475b5c0905adc5fe0670",
+    "name": "LeanSearchClient",
+    "manifestFile": "lake-manifest.json",
+    "inputRev": "main",
+    "inherited": true,
+-   "configFile": "lakefile.toml"
+-  },
+-  {
+-   "url": "https://github.com/leanprover-community/import-graph",
++   "configFile": "lakefile.toml"},
++  {"url": "https://github.com/leanprover-community/import-graph",
+    "type": "git",
+    "subDir": null,
+    "scope": "leanprover-community",
+-   "rev": "bb3469a87774349fe01898d8bf2fc6a1ce6411ca",
++   "rev": "cf947504529b8e2ee114e852133d13e4ac923e9b",
+    "name": "importGraph",
+    "manifestFile": "lake-manifest.json",
+    "inputRev": "main",
+    "inherited": true,
+-   "configFile": "lakefile.toml"
+-  },
+-  {
+-   "url": "https://github.com/leanprover-community/ProofWidgets4",
++   "configFile": "lakefile.toml"},
++  {"url": "https://github.com/leanprover-community/ProofWidgets4",
+    "type": "git",
+    "subDir": null,
+    "scope": "leanprover-community",
+-   "rev": "222c58dad7706a6e7cae46c0edd65ea881d3ee27",
++   "rev": "197b8bdfd8bbfea6dff6ac04170a710b231c3aaa",
+    "name": "proofwidgets",
+    "manifestFile": "lake-manifest.json",
+    "inputRev": "main",
+    "inherited": true,
+-   "configFile": "lakefile.lean"
+-  },
+-  {
+-   "url": "https://github.com/leanprover-community/aesop",
++   "configFile": "lakefile.lean"},
++  {"url": "https://github.com/leanprover-community/aesop",
+    "type": "git",
+    "subDir": null,
+    "scope": "leanprover-community",
+-   "rev": "7db8190085343afde2f5d2cdcc9bac719b6ec02c",
++   "rev": "637fdbb8689a3387a82568b07355231f892144d7",
+    "name": "aesop",
+    "manifestFile": "lake-manifest.json",
+    "inputRev": "master",
+    "inherited": true,
+-   "configFile": "lakefile.toml"
+-  },
+-  {
+-   "url": "https://github.com/leanprover-community/quote4",
++   "configFile": "lakefile.toml"},
++  {"url": "https://github.com/leanprover-community/quote4",
+    "type": "git",
+    "subDir": null,
+    "scope": "leanprover-community",
+-   "rev": "ef42f8944eaf5b6cbfbe75d1917d824c7dd6cf33",
++   "rev": "ad0c9f87cfe7b41b93446472004724a1646a22f4",
+    "name": "Qq",
+    "manifestFile": "lake-manifest.json",
+    "inputRev": "master",
+    "inherited": true,
+-   "configFile": "lakefile.toml"
+-  },
+-  {
+-   "url": "https://github.com/leanprover-community/batteries",
++   "configFile": "lakefile.toml"},
++  {"url": "https://github.com/leanprover-community/batteries",
+    "type": "git",
+    "subDir": null,
+    "scope": "leanprover-community",
+-   "rev": "76e1c118b0700b4ceafe99532e887d6431625e1a",
++   "rev": "87486d547af639cb39c01f0d2f8025aa47d7dde1",
+    "name": "batteries",
+    "manifestFile": "lake-manifest.json",
+    "inputRev": "main",
+    "inherited": true,
+-   "configFile": "lakefile.toml"
+-  },
+-  {
+-   "url": "https://github.com/leanprover/lean4-cli",
++   "configFile": "lakefile.toml"},
++  {"url": "https://github.com/leanprover/lean4-cli",
+    "type": "git",
+    "subDir": null,
+    "scope": "leanprover",
+-   "rev": "1319485273bf87833fa472afbcefdedecb16b45f",
++   "rev": "c830de39b67d5d447d854a4e390fff9bb0a9c897",
+    "name": "Cli",
+    "manifestFile": "lake-manifest.json",
+-   "inputRev": "v4.33.0-rc2",
++   "inputRev": "v4.37.0-rc1",
+    "inherited": true,
+-   "configFile": "lakefile.toml"
+-  },
+-  {
+-   "url": "https://github.com/leanprover-community/mathlib4",
+-   "type": "git",
+-   "subDir": null,
+-   "scope": "",
+-   "rev": "51e6992efd06126df61a496bebf8f49482a4e129",
+-   "name": "mathlib",
+-   "manifestFile": "lake-manifest.json",
+-   "inputRev": "51e6992efd06126df61a496bebf8f49482a4e129",
+-   "inherited": false,
+-   "configFile": "lakefile.lean"
+-  }
+- ],
++   "configFile": "lakefile.toml"}],
+  "name": "Zeta23",
+- "lakeDir": ".lake"
+-}
+\ No newline at end of file
++ "lakeDir": ".lake",
++ "fixedToolchain": false}
+diff --git a/lakefile.toml b/lakefile.toml
+index 43d9da3..0794bb8 100644
+--- a/lakefile.toml
++++ b/lakefile.toml
+@@ -1,6 +1,7 @@
+ name = "Zeta23"
+ version = "0.1.0"
+ defaultTargets = ["Zeta23", "Challenge", "Solution"]
++allowNonModules = true
+ 
+ [leanOptions]
+ pp.unicode.fun = true
+@@ -9,7 +10,7 @@ relaxedAutoImplicit = false
+ [[require]]
+ name = "mathlib"
+ git = "https://github.com/leanprover-community/mathlib4"
+-rev = "51e6992efd06126df61a496bebf8f49482a4e129"
++rev = "31ce06eaadf4a200c0e1407c5f10953cf606b8f8"
+ 
+ # The proof development.
+ [[lean_lib]]
+@@ -29,3 +30,7 @@ roots = ["Challenge"]
+ [[lean_lib]]
+ name = "Solution"
+ roots = ["Solution"]
++
++[[lean_lib]]
++name = "GRHMiller"
++roots = ["GRHMiller"]
+diff --git a/lean-toolchain b/lean-toolchain
+index c084c7f..0e037f5 100644
+--- a/lean-toolchain
++++ b/lean-toolchain
+@@ -1 +1 @@
+-leanprover/lean4:v4.33.0-rc2
++leanprover/lean4:v4.37.0-rc1

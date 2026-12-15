@@ -1,0 +1,32 @@
+Zeta23 — a Lean 4 formalization of critical-line zero-proportion theorems
+Copyright 2026 Anthropic, PBC
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software derived from PrimeNumberTheoremAnd
+(https://github.com/AlexKontorovich/PrimeNumberTheoremAnd),
+Copyright the PrimeNumberTheoremAnd contributors, licensed under the Apache License, Version 2.0.
+The derived files are the ones under Zeta23/FromPNTPlus/; each carries its upstream notice
+(source file, upstream commit, original copyright line) and a description of the local modifications.
+Some of those files in turn derive from mathlib (https://github.com/leanprover-community/mathlib4),
+Copyright the mathlib contributors, Apache License, Version 2.0; their original headers are preserved.
+
+This product depends on, but does not include, Lean 4 (https://github.com/leanprover/lean4) and
+mathlib4 with its standard dependency set — fetched by the build tool from their public repositories at the
+revisions pinned in lake-manifest.json: batteries, aesop, Qq, ProofWidgets4, import-graph, LeanSearchClient and
+plausible are released under the Apache License, Version 2.0; Cli (leanprover/lean4-cli) is released under the
+MIT License (Copyright (c) 2021 Marc Huisinga). None of these dependencies is included in this repository.
+
+MODIFICATIONS (Apache License 2.0, section 4(b)), 2026-12-14. This repository is a modified copy of two Apache-2.0
+works, ported by us to Lean v4.37.0-rc1 / Mathlib 31ce06eaadf4a200c0e1407c5f10953cf606b8f8:
+  * anthropics/zeta-23-lean, directory zeta23/, at upstream revision 16a5ce41304fcdaea4e0be7c132e1c361dc26da5
+    (now hosted at github.com/anthropics/formal-math under zeta23/);
+  * amrehan/grh-miller, directories/files GRHMiller/ and GRHMiller.lean, at revision
+    e3e573a104d39b2f211a68dd5f1b64829942fa6b (Apache-2.0, its LICENSE is kept at GRHMiller/LICENSE).
+The modified files are the ones whose first line begins "-- MODIFIED 2026-12-14" (every changed .lean file),
+plus lakefile.toml, lake-manifest.json and lean-toolchain (toolchain and dependency pins; a lean_lib stanza for
+GRHMiller). One file is added: Zeta23/FromPNTPlus/Tactic/LinearCombinationPrime.lean, a copy of Mathlib's
+linear_combination' tactic file (Mathlib is Apache-2.0; its original header is preserved), which Mathlib removed
+before the pinned revision. The changes are proof-level only (renamed Mathlib lemmas, tactic rewrites, one
+maxHeartbeats raise on calE1_maj_bound_L); no theorem statement was changed. The exact differences are the
+"port" commit of this repository's history (git diff of that commit).
