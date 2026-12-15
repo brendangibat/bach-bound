@@ -50,7 +50,7 @@ All in namespace `BachBound.Imported`:
 Requires the Lean toolchain in `lean-toolchain` (`leanprover/lean4:v4.37.0-rc1`).
 
 ```sh
-lake exe cache get     # Mathlib build cache
+lake exe mathlib/cache get   # Mathlib build cache
 lake build
 lake env lean Audit.lean
 ```
@@ -63,6 +63,8 @@ check, and fails if any depends on anything other than `propext`, `Classical.cho
 'BachBound.Imported.exists_small_not_mem_three' depends on axioms: [propext, Classical.choice, Quot.sound]
 ```
 
+Name the package in `mathlib/cache`: riemann-hypothesis also defines an executable
+called `cache`, and the unqualified `lake exe cache get` runs that one instead.
 The build compiles riemann-hypothesis (and its TauCeti dependency) from source unless a
 cache for them is available, which takes several hours on one machine.
 
